@@ -1,0 +1,6 @@
+interface:
+  display_name: "unslop-zh"
+  short_description: "中文输出的防黑话与防压缩规则。所有面向用户的中文写作（对话回复、设计讨论、文档）必须应用"
+  default_prompt: "Use $unslop-zh to revise this document without changing its meaning."
+policy:
+  allow_implicit_invocation: true

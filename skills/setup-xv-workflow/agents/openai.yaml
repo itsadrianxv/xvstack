@@ -1,0 +1,3 @@
+interface:
+  display_name: "Setup XV Workflow"
+  short_description: "Install the xv workflow into this repository"

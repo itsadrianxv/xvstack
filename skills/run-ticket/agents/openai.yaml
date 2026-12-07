@@ -1,0 +1,5 @@
+interface:
+  display_name: "Run Ticket"
+  short_description: "Execute one implementation ticket in its own worktree and merge it into the feature branch."
+policy:
+  allow_implicit_invocation: false

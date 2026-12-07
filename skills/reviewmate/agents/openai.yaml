@@ -1,0 +1,5 @@
+interface:
+  display_name: "ReviewMate"
+  short_description: "Read ReviewMate comments and resolve them."
+policy:
+  allow_implicit_invocation: false
