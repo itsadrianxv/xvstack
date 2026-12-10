@@ -8,7 +8,7 @@ disable-model-invocation: true
 
 Install the xv workflow into a **new or existing (legacy)** repository: source code is edited in Windows git worktrees, builds and tests run in WSL mirrors under a machine-wide RAM lock, tickets live locally in `.scratch/<feature>/`, and `dispatch-tickets` runs frontier tickets in parallel.
 
-This setup is prompt-driven: explore first, report findings, then walk through sections in order, leading each question with a recommended default. Converse with the user in Chinese. Skip sections already satisfied and say so. Never commit automatically; leave tracked edits for the user to review and commit.
+This setup is prompt-driven: explore first, report findings, then walk through sections in order, leading each question with a recommended default. Converse with the user in English. Skip sections already satisfied and say so. Never commit automatically; leave tracked edits for the user to review and commit.
 
 **Out of scope**: creating the GitHub repository, writing CI workflows, authoring `GLOSSARY.md`/ADR content, or opening the first feature PR.
 
@@ -78,13 +78,14 @@ If either file already exists, summarize the proposed diff and confirm before ov
 
 ## Section 5: Scripts
 
-Copy scripts from `scripts/` into `<repo>\scripts\` (five with a remote, four without — skip `_merge-sync.ps1` when remote is `none`):
+Copy scripts from `scripts/` into `<repo>\scripts\` (six with a remote, five without — skip `_merge-sync.ps1` when remote is `none`):
 
 - `_with-lock.ps1` (machine-wide verification lock + per-repo tracker lock)
 - `_worktree.ps1`
 - `_verify-worktree.sh` (ensure **LF** line endings!)
 - `_merge-ticket.ps1`
 - `_merge-sync.ps1` (remote only)
+- `_lint-tickets.ps1` (ticket lint run by `to-tickets` after publishing)
 
 Replace every `__TOKEN__` (`__PROJECT__`, `__DISTRO__`, `__WSL_CLONE__`). Verify:
 - No `__` placeholders remain in installed scripts.
@@ -118,7 +119,7 @@ Only if the user answered **yes** in Section 1: check if the WSL clone exists; i
 
 Report a checklist confirming:
 
-1. Scripts installed (`5` with remote, `4` without), zero `__` tokens, LF endings on `.sh` files, lock dry-run exited 0.
+1. Scripts installed (`6` with remote, `5` without), zero `__` tokens, LF endings on `.sh` files, lock dry-run exited 0.
 2. `AGENTS.md` (with all 4 model roles), `HINTS.md` (human-only), `docs/agents/issue-tracker.md`, and `docs/agents/domain.md` written.
 3. `.git/info/exclude` updated without clobbering tracked repo files.
 4. `.agents/skills/` populated cleanly from `<xvstack>/skills/`.

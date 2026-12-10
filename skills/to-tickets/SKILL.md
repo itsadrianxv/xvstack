@@ -82,3 +82,7 @@ Acquire `tracker.lock` via `scripts/_with-lock.ps1 -Lock tracker`. Re-read `.scr
 </local-ticket-template>
 
 Avoid brittle line numbers or full code snippets inside tickets (exception: a concise prototype excerpt that encodes a settled state machine, schema, or type shape).
+
+### 6. Lint the published tickets
+
+After publishing, run `pwsh -NoProfile -File scripts/_lint-tickets.ps1 -Feature <feature-slug>` in the main working tree. It parses every ticket with the same rules as the `dispatch-tickets` dispatcher and finishes in well under a second. Fix every reported **error** (unrecognized `**Blocked by:**` text with no ticket number, blocker numbers matching no ticket, cycles, duplicate numbers, malformed `Type`, heading/filename number mismatches) by editing the offending tickets under `tracker.lock`, and re-run until it exits `0`. **Warnings** are informational (narrative `Blocked by:` pieces the dispatcher parses only by luck, or findings on already-resolved tickets): prefer clean `NN` / `NN-slug.md` references in new tickets, but warnings must not block publishing.
