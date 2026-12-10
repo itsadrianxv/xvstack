@@ -1,6 +1,6 @@
 ---
 name: grill-with-docs
-description: Single-session planning entry: interview relentlessly to sharpen a feature or design, update GLOSSARY.md and ADRs inline, then chain into to-spec and to-tickets when ready.
+description: "Single-session planning entry: interview relentlessly to sharpen a feature or design, update GLOSSARY.md and ADRs inline, then chain into to-spec and to-tickets when ready."
 disable-model-invocation: true
 ---
 

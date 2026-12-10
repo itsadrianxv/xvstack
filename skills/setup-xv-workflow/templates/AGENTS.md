@@ -78,7 +78,8 @@ __DOMAIN_LAYOUT_SUMMARY__ See `docs/agents/domain.md`.
 
 ## 语言规则
 
-- 对话与本地 `.scratch/` 工单、spec、地图：中文。
+- 与用户对话：English.
+- 本地 `.scratch/` 工单、spec、地图：中文。
 - 进仓库的工程文字（提交信息、代码标识符、PR 标题与正文、ADR）：__REPO_TEXT_LANG__。
 
 ## 编码规范

@@ -1,6 +1,6 @@
 ---
 name: wayfinder
-description: Multi-session planning entry: chart foggy or large work in .scratch/<feature>/map.md, resolve decisions through grilling and investigation tickets, and hand off confirmed behavior via to-spec and to-tickets.
+description: "Multi-session planning entry: chart foggy or large work in .scratch/<feature>/map.md, resolve decisions through grilling and investigation tickets, and hand off confirmed behavior via to-spec and to-tickets."
 argument-hint: "[feature-slug or grilling-ticket-path]"
 disable-model-invocation: true
 ---
