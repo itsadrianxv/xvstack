@@ -16,23 +16,25 @@ All sessions read and update the same local Markdown files under `.scratch/<feat
 | `**Loop:**` | `structure` or `behavior` (implementation tickets only). |
 | `**Blocked by:**` | Blocking ticket numbers in this feature, or `None`. Every blocker must be `resolved` before claiming. |
 | `**Design sources:**` | Design document paths and sections (or map destination/evidence). Missing is stop point 15 for implementation tickets. |
-| `**Status:**` | `ready-for-agent` (open), `claimed` (in progress), `resolved` (completed), or user-retired (`closed` / `wontfix`). |
+| `**Status:**` | `ready-for-agent` (open), `claimed` (in progress), `waiting-human` (paused on an offline human-only checkpoint such as SIM/E2E — releases dispatcher worker slot), `resolved` (completed), or user-retired (`closed` / `wontfix`). |
 
 ## Atomic updates under tracker.lock
 
-For any write to a ticket or `spec.md`'s watch list:
+Prefer `scripts/_ticket.ps1` for standard ticket transitions (`claim`, `comment`, `tick-ac`, `ready`, `stop`, `wait-human`, `resolve`, `abandon`). For any custom write to a ticket or `spec.md`'s watch list:
 
-1. Acquire `tracker.lock` via `scripts/_with-lock.ps1 -Lock tracker`.
+1. Acquire `tracker.lock` via `scripts/_with-lock.ps1 -Lock tracker -File <temp.ps1>` (never nest multi-line quotes in `-CommandLine` or pipe here-strings).
 2. Re-read the target file inside the lock to avoid clobbering concurrent sessions.
 3. Update only your own ticket (or your own confirmed watch-list row), preserving other comments and edits.
 4. Write UTF-8 (no BOM) via temp file + atomic replace.
+5. **No tombstones**: replace superseded prose directly or append a dated comment under `## Comments`; never leave tombstone notes like "stop point lifted" or strikethrough leftovers.
 
 | Event | Status and comment |
 | --- | --- |
 | Claim | Set `claimed`. Append `- <YYYY-MM-DD> claimed. Branch <feature>/<NN>-<slug>. Worktree <abs-path>.` |
 | Design check (unrelated change) | Keep `claimed`. Append `- <YYYY-MM-DD> design sources checked up to <hash>. Changed outside this ticket's scope.` |
 | Stop / Interrupted | Keep `claimed`. Append `- <YYYY-MM-DD> stopped. Loop/step: <step>. Uncommitted: <none or files>. Waiting: <decision>.` |
-| Ready to merge | Keep `claimed`. Append `- <YYYY-MM-DD> ready to merge. Commits: <hashes>. Changed: <summary>. Watch-list rewritten: <names or none>. Left for later tickets: <items or none>. Review: <outcome>.` |
+| Waiting on human-only step (e.g. SIM/E2E) | Set `waiting-human`. Append `- <YYYY-MM-DD> waiting-human. <what human step remains>.` Releases dispatcher slot without resolving blockers. |
+| Ready to merge | Keep `claimed`. Tick every satisfied `- [ ]` Acceptance Criterion (`- [x]`). Append `- <YYYY-MM-DD> ready to merge. Commits: <hashes>. Changed: <summary>. Watch-list rewritten: <names or none>. Left for later tickets: <items or none>. Review: <outcome>.` |
 | Integrated (written by `_merge-ticket.ps1`) | Sets `resolved` and appends `- <YYYY-MM-DD> done. Integrated <sha>.` |
 
 `Left for later tickets` names modules, public entries, fixtures, test doubles, or conventions later tickets should reuse (`none` if nothing).

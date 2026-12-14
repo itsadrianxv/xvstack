@@ -6,7 +6,8 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[a-z0-9]+(-[a-z0-9]+)*$')][string]$Feature,
     [Parameter(Mandatory)][ValidatePattern('^[0-9]+-[a-z0-9]+(-[a-z0-9]+)*$')][string]$Ticket,
     [string]$VerifyEntry = 'scripts/verify.sh',
-    [ValidateRange(0, 1440)][int]$WaitMinutes = 30
+    [ValidateRange(0, 1440)][int]$WaitMinutes = 30,
+    [switch]$AllowUncheckedAc
 )
 
 $ErrorActionPreference = 'Stop'
@@ -66,6 +67,15 @@ function Assert-Blockers([string]$Body) {
     }
 }
 
+function Assert-AcceptanceCriteria([string]$Body) {
+    if ($AllowUncheckedAc) { return }
+    $header = ($Body -split '(?m)^##\s+Comments[ \t]*\r?$')[0]
+    $unchecked = [regex]::Matches($header, '(?m)^[ \t]*-[ \t]+\[[ \t]\][ \t]+').Count
+    if ($unchecked -gt 0) {
+        Fail 24 "Ticket still has $unchecked unchecked Acceptance Criteria box(es). Tick completed items via scripts/_ticket.ps1 -Feature $Feature -Ticket $Ticket -Action tick-ac -AllAc (or pass -AllowUncheckedAc if intentionally deferred)."
+    }
+}
+
 function Set-Done([string]$Body, [string]$Sha) {
     $body = [regex]::Replace($Body, $statusPattern, '**Status:** resolved')
     Save-Ticket ($body.TrimEnd() + [Environment]::NewLine + "- $(Get-Date -Format yyyy-MM-dd) done. Integrated $Sha." + [Environment]::NewLine)
@@ -108,6 +118,7 @@ try {
         }
         if ((Read-Status $saved) -ne 'claimed') { Fail 24 'Ticket must be claimed' }
         Assert-Blockers $saved
+        Assert-AcceptanceCriteria $saved
 
         if (-not (Test-Ancestor $ticketTree $featureTip 'HEAD')) {
             & git -C $ticketTree rebase $featureTip

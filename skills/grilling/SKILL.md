@@ -5,7 +5,9 @@ description: Grill the user relentlessly about a plan, decision, or idea. Use wh
 
 Interview the user relentlessly until you reach a shared understanding. Map this as a **design tree**: every decision branches into the decisions that hang off it.
 
-Work the tree in **rounds**. The **frontier** is every decision whose prerequisites are already settled: the questions you can ask _now_ without guessing at answers you haven't heard yet. Ask the whole frontier in one round: number each question and give your recommended answer. Then wait for the user's answers before the next round.
+Work the tree in **rounds**. The **frontier** is every decision whose prerequisites are already settled: the questions you can ask _now_ without guessing at answers you haven't heard yet. Ask at most ~8 frontier questions per round (if more are ready, batch the highest-leverage ~8 first): number each question continuously across rounds and give your recommended answer. Then wait for the user's answers before the next round.
+
+Keep a one-line **settled ledger** (`Settled: Q1=..., Q2=...`) at the top of each follow-up round and ask **only still-open questions** — never reprint already-answered questions verbatim (if a retry or partial answer occurs, acknowledge what was already answered and restate only the remaining open question(s)).
 
 Format a round like so:
 

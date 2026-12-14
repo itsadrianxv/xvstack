@@ -78,14 +78,16 @@ If either file already exists, summarize the proposed diff and confirm before ov
 
 ## Section 5: Scripts
 
-Copy scripts from `scripts/` into `<repo>\scripts\` (six with a remote, five without — skip `_merge-sync.ps1` when remote is `none`):
+Copy scripts from `scripts/` into `<repo>\scripts\` (eight with a remote, seven without — skip `_merge-sync.ps1` when remote is `none`):
 
 - `_with-lock.ps1` (machine-wide verification lock + per-repo tracker lock)
 - `_worktree.ps1`
-- `_verify-worktree.sh` (ensure **LF** line endings!)
-- `_merge-ticket.ps1`
+- `_verify-worktree.sh` (ensure **LF** line endings! Supports `incremental`, `clean`, `cleanup`, and `run -- <cmd>`)
+- `_ticket.ps1` (atomic locked ticket CLI for claim/comment/tick-ac/ready/stop/wait-human/resolve/abandon)
+- `_merge-ticket.ps1` (enforces zero unchecked AC boxes before verification/merge)
+- `_merge-branch.ps1` (locked rebase + WSL verify + ff-only merge for ad-hoc non-ticket branches)
 - `_merge-sync.ps1` (remote only)
-- `_lint-tickets.ps1` (ticket lint run by `to-tickets` after publishing)
+- `_lint-tickets.ps1` (ticket lint run by `to-tickets` after publishing and by the dispatcher on warnings)
 
 Replace every `__TOKEN__` (`__PROJECT__`, `__DISTRO__`, `__WSL_CLONE__`). Verify:
 - No `__` placeholders remain in installed scripts.

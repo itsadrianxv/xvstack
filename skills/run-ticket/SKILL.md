@@ -29,7 +29,7 @@ Read [stop points](reference/stop-points.md) now, and check against its table af
 
 ## Session start
 
-1. **Orient from the main working tree.** Run `git worktree list --porcelain`; the first worktree is the Windows main working tree. Read its `AGENTS.md` (plus every authoritative doc it cites, such as `CLAUDE.md`, `GLOSSARY.md`, `docs/adr/`, and `docs/agents/issue-tracker.md`), the feature's `spec.md`, `map.md` (if present), and the assigned ticket.
+1. **Orient from the main working tree.** Run `git worktree list --porcelain`; the first worktree is the Windows main working tree. Read its `AGENTS.md` (plus every authoritative doc it cites, such as `CLAUDE.md`, the repo's glossary from `docs/agents/domain.md` — e.g. `GLOSSARY.md` or `CONTEXT.md` — `docs/adr/`, and the tracker doc cited by `AGENTS.md`), the feature's `spec.md`, `map.md` (if present), and the assigned ticket.
    - If invoked with only `<feature-slug>` and no specific ticket path, pick the lowest-numbered eligible `implementation` ticket (`Status: ready-for-agent`, all blockers `resolved`). If none is eligible, list unresolved tickets and their blockers, then end.
    - Read completed prerequisites and earlier resolved implementation tickets' `ready to merge` and `done` comments to learn what modules, fixtures, and conventions they left behind.
 
@@ -39,7 +39,7 @@ Read [stop points](reference/stop-points.md) now, and check against its table af
 
 3. **Check design sources.** Read the ticket's `**Design sources:**` line (missing is stop point 15). When `spec.md` records a design-source baseline commit, inspect commits and uncommitted diffs since that commit. If a change alters the behavior this ticket builds, stop (stop point 15). Note unrelated changes in the ticket comments once claimed.
 
-4. **Claim under the tracker lock.** Acquire `tracker.lock` via `scripts/_with-lock.ps1 -Lock tracker`. Re-read the ticket and its blockers:
+4. **Claim under the tracker lock.** Run `pwsh -NoProfile -File <repo>\scripts\_ticket.ps1 -Feature <feature-slug> -Ticket <NN>-<slug> -Action claim` (or acquire `tracker.lock` via `scripts/_with-lock.ps1 -Lock tracker -File <temp.ps1>` if `_ticket.ps1` is absent). Re-read the ticket and its blockers:
    - If already `claimed` by another session, leave it untouched, state that in one line, and end.
    - If resuming your own `claimed` ticket, keep the claim, branch, and worktree; read the last stopped comment and run tests for changed files before continuing.
    - Otherwise verify `Status: ready-for-agent` and all blockers `resolved`, set `**Status:** claimed`, append the claim comment (`reference/tracker.md`), and atomically save.
@@ -102,7 +102,7 @@ If you discover **unplanned structural work** required before this behavior can 
 
 6. **Review.** Spawn two parallel sub-agents with fresh context windows, one per axis of the `code-review` skill:
    - Use the **code-review model and reasoning effort** configured in `AGENTS.md` (or inherit if unset).
-   - Both receive this ticket's commit log and diff since its base on `feat/<feature-slug>`.
+   - Both receive this ticket's commit log and diff since its base on `feat/<feature-slug>`. Instruct reviewers to run read-only `git -C <repo> diff <base-sha>..<head-sha>` / `log` / `show` from the **main working tree** (all worktrees share `.git/objects`, avoiding transient Windows worktree lock/permission errors).
    - **Standards** sub-agent also receives the repository's coding standards files (including `AGENTS.md`'s coding-standards section and `CLAUDE.md`/`CONTRIBUTING.md` if present) plus the Fowler smell baseline from `code-review`.
    - **Spec** sub-agent also receives the ticket file and `spec.md`. Neither sees the other axis's materials.
    - Fix any finding that violates a documented standard in its own commit, with full verification green under the lock.
@@ -110,7 +110,7 @@ If you discover **unplanned structural work** required before this behavior can 
 
    Done when both reports are aggregated, hard standard violations are fixed and verified, and no spec ambiguity remains open.
 
-7. **Record.** Under `tracker.lock`, append the `ready to merge` comment (`reference/tracker.md`): commit hashes, summary of changes, rewritten watch-list tests, what this ticket left for later tickets, and the review outcome. Keep `Status: claimed`.
+7. **Record.** Tick every satisfied `- [ ]` Acceptance Criterion and append the `ready to merge` comment under `tracker.lock` via `pwsh -NoProfile -File <repo>\scripts\_ticket.ps1 -Feature <feature-slug> -Ticket <NN>-<slug> -Action ready -Commits "<hashes>" -Changed "<summary>" -Review "<outcome>" -AllAc` (keep `Status: claimed`; `_merge-ticket.ps1` refuses to integrate tickets with unchecked Acceptance Criteria unless `-AllowUncheckedAc` is explicitly passed).
 
    Then proceed to **Merge**.
 

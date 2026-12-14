@@ -11,13 +11,16 @@ Synthesize confirmed decisions from the current conversation and codebase into `
 
 ## Process
 
-1. **Ground in the codebase and domain.** Explore the relevant integration branch worktree (if it exists) or main checkout to confirm current behavior. Use `GLOSSARY.md` vocabulary throughout and respect existing ADRs in `docs/adr/`. If `.scratch/<feature-slug>/map.md` exists, fold its confirmed *Decisions so far* into the spec.
+1. **Ground in the codebase and domain.** Explore the relevant integration branch worktree (if it exists) or main checkout to confirm current behavior. Use the repo's glossary vocabulary (check `docs/agents/domain.md`, e.g. `GLOSSARY.md` or `CONTEXT.md`) throughout and respect existing ADRs in `docs/adr/`. If `.scratch/<feature-slug>/map.md` exists, fold its confirmed *Decisions so far* into the spec.
 
 2. **Sketch test seams.** Identify the highest public seams where this feature will be verified. Prefer existing seams over new ones; fewer seams is better (ideal: one). Confirm these seams with the user before writing the file.
 
 3. **Write `.scratch/<feature-slug>/spec.md`** (creating `.scratch/<feature-slug>/` if needed). Write only confirmed, verifiable behavior—leave unsettled unknowns in `map.md` or investigation tickets.
 
 <spec-template>
+
+**Base branch:** `<primary branch, or stacked feat/<parent-feature>>`
+**Design repo baseline:** `<optional: path @ <commit-sha> when an external design repo is used>`
 
 ## Problem Statement
 

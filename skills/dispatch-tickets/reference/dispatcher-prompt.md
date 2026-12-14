@@ -9,7 +9,7 @@ Model selections for `t3_thread_launch` (`inherit` means omit `modelSelection`):
 
 Run these three steps in order:
 
-1. **List matching threads.** Call `t3_thread_list` once with `titleContains: "<feature-slug> / "` (omit `projectId` to use this project). Keep only `title`, `threadId`, `link`, `status`, and `pendingRequestCount` for each returned thread.
+1. **List matching threads.** Call `t3_thread_list` with `titleContains: "<feature-slug> / "` (omit `projectId` to use this project; keep any `statuses` filter at most 10 items). If the response returns a non-null `nextCursor`, page through `t3_thread_list` until `nextCursor` is exhausted and merge all pages. Keep only `title`, `threadId`, `link`, `status`, and `pendingRequestCount` (default `0` if omitted) for each returned thread.
 
 2. **Compute dispatch plan in one script call.** Pipe the compact JSON array into `dispatch-next.ps1` (piping via stdin avoids PowerShell quote-stripping):
 
@@ -24,6 +24,7 @@ Run these three steps in order:
 
 3. **Act on the plan and report.**
    - **If `allDone` is `true`**: call `list_scheduled_tasks`, find `Ticket relay: <feature-slug>`, call `delete_scheduled_task`, and report that all published tickets for `<feature-slug>` are resolved or retired (plus remind the human to confirm feature closure when ready for clean verification and PR). End here.
+   - **If any `blocked[].edgeErrors` or `warnings` are non-empty**: run `pwsh -NoProfile -File '<main-worktree>\scripts\_lint-tickets.ps1' -Feature '<feature-slug>'` and include its diagnostics in your report so malformed headers or blocker edges are fixed immediately.
    - **If `waitingUser` is non-empty**: optionally call `t3_pending_request(action: "list", threadId: ...)` to quote the short waiting prompt alongside each thread's verbatim `link`.
    - **If `launch` is non-empty**: call `t3_thread_launch` in parallel for every entry in `launch`, using:
      - `title`: entry's `threadTitle` (`<feature-slug> / <file>`)
@@ -56,6 +57,6 @@ Run these three steps in order:
          ```
    - **Report** concisely in this thread:
      - Launched tickets (ticket title + verbatim thread `link`)
-     - Occupied / running tickets and any `waitingUser` items (with verbatim `link`)
+     - Occupied / running tickets, any `waitingUser` items (with verbatim `link`), any `waitingHuman` checkpoints (slot-free, waiting on offline human action), and any `needsAttention` items (`claimed` tickets whose thread is `completed`/`idle` without a pending request)
      - Any `interrupted` tickets (state the thread `link` or "thread not found", note resuming in that thread vs running the abandon commands in the JSON; never auto-relaunch or auto-abandon)
-     - Any `retiredBlockers`, `blocked` (if nothing launched), `pending`, or `warnings`
+     - Any `retiredBlockers`, `blocked` (if nothing launched), `pending`, `warnings`, or `_lint-tickets.ps1` output

@@ -205,10 +205,25 @@ try {
 
     $occupied = [System.Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $waitingUser = [System.Collections.Generic.List[object]]::new()
+    $waitingHuman = [System.Collections.Generic.List[object]]::new()
+    $needsAttention = [System.Collections.Generic.List[object]]::new()
     $interrupted = [System.Collections.Generic.List[object]]::new()
 
     foreach ($ticket in $tickets) {
         if ($ticket.statusKey -in $terminalTicketStatuses) { continue }
+
+        if ($ticket.statusKey -eq 'waiting-human') {
+            $bodyText = [System.IO.File]::ReadAllText($ticket.path, [System.Text.Encoding]::UTF8)
+            $noteMatch = [regex]::Matches($bodyText, '(?m)^-\s+\d{4}-\d{2}-\d{2}\s+waiting-human\.\s*(.+?)\r?$') | Select-Object -Last 1
+            $note = if ($noteMatch) { $noteMatch.Groups[1].Value.Trim() } else { '' }
+            $waitingHuman.Add([ordered]@{
+                file   = $ticket.file
+                title  = $ticket.title
+                status = $ticket.status
+                note   = $note
+            })
+            continue
+        }
 
         $expectedTitle = "$Feature / $($ticket.file)"
         $matchingThreads = @($threads | Where-Object {
@@ -246,6 +261,16 @@ try {
                     status         = if ($null -eq $latestThread) { 'thread-not-found' } else { $threadStatus }
                     link           = $threadLink
                     abandonCommand = ($abandon -join '; ')
+                })
+            }
+            elseif ($threadStatus -in @('completed', 'idle')) {
+                $needsAttention.Add([ordered]@{
+                    file     = $ticket.file
+                    title    = $ticket.title
+                    status   = $threadStatus
+                    threadId = $threadId
+                    link     = $threadLink
+                    reason   = 'Thread is completed/idle while ticket remains claimed with no pending request; check if it awaits manual action, failed to merge, or should be set to waiting-human/resolved.'
                 })
             }
         }
@@ -294,7 +319,7 @@ try {
             })
             continue
         }
-        if ($ticket.statusKey -notin @('ready-for-agent', 'claimed')) {
+        if ($ticket.statusKey -notin @('ready-for-agent', 'claimed', 'waiting-human')) {
             $pending.Add([ordered]@{
                 file   = $ticket.file
                 title  = $ticket.title
@@ -351,6 +376,8 @@ try {
         occupied        = @($occupied | Sort-Object)
         launch          = [object[]]$launch.ToArray()
         waitingUser     = [object[]]$waitingUser.ToArray()
+        waitingHuman    = [object[]]$waitingHuman.ToArray()
+        needsAttention  = [object[]]$needsAttention.ToArray()
         interrupted     = [object[]]$interrupted.ToArray()
         blocked         = [object[]]$blocked.ToArray()
         pending         = [object[]]$pending.ToArray()

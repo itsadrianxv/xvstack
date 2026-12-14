@@ -29,6 +29,8 @@ Two distinct locks exist in `scripts/_with-lock.ps1`:
 
 - **Verification lock (`-Lock verification`, default)**: machine-wide exclusive file lock (`%LOCALAPPDATA%\xvstack\verify.lock`). Serializes every heavy WSL build, full test suite, clean verification, and ticket merge across **all repositories** on this machine to protect RAM. Waits up to `-WaitMinutes 30`, exits `124` on timeout (stop point 18).
 - **Tracker lock (`-Lock tracker`)**: per-repository exclusive file lock (`<repo>\.scratch\.locks\tracker.lock`). Protects short read-check-write operations on ticket files and watch-list rows. Always release `tracker.lock` before waiting on `verification`.
+  - Prefer `scripts/_ticket.ps1` (`claim`, `comment`, `tick-ac`, `ready`, `stop`, `wait-human`, `resolve`, `abandon`) over inline `-CommandLine` scripts.
+  - For any custom multi-line tracker update, write a temporary `.ps1` file and invoke `scripts/_with-lock.ps1 -Lock tracker -File <temp.ps1>` — never pipe here-strings or nest quotes inside `-CommandLine`.
 
 Targeted single-test runs inside a ticket's isolated WSL mirror do not need the verification lock unless `AGENTS.md` says otherwise.
 
@@ -46,7 +48,16 @@ pwsh -NoProfile -File <repo>\scripts\_with-lock.ps1 -CommandLine "wsl.exe -d <di
 
 Replace `<distro>` with the WSL distro recorded in `AGENTS.md` (default `Ubuntu`). Slots are `main`, `features/<feature>`, or `tickets/<feature>/<ticket>`.
 
-`scripts/_verify-worktree.sh` mirrors the selected Windows worktree into `~/build/<project>/<slot>/src`, sets `XV_BUILD_DIR` to `~/build/<project>/<slot>/build`, and executes the repository's verification entry (default `scripts/verify.sh`, or another entry documented in `AGENTS.md`). For targeted test subsets during Red/Green, pass the subset arguments documented in `AGENTS.md`'s build section.
+`scripts/_verify-worktree.sh` mirrors the selected Windows worktree into `~/build/<project>/<slot>/src`, sets `XV_BUILD_DIR` to `~/build/<project>/<slot>/build`, and executes the repository's verification entry (default `scripts/verify.sh`, or another entry documented in `AGENTS.md`).
+
+For targeted test subsets or lint/type checks during Red/Green (without holding the global verification lock), never hand-roll `rsync` (which corrupts mirror `.source` ownership). Use the slot's `run` mode or the repo's `_wsl-run.ps1` wrapper when installed:
+
+```powershell
+# Generic targeted command inside a ticket's synced WSL mirror
+wsl.exe -d <distro> --cd '<repo>' --exec bash scripts/_verify-worktree.sh tickets/<feature>/<ticket> run -- <command> [args...]
+```
+
+If a mirror slot ever reports exit `24` (`Mirror belongs to another checkout or has no owner`), reset it with `wsl.exe -d <distro> --cd '<repo>' --exec bash scripts/_verify-worktree.sh <slot> cleanup`.
 
 Only when an initial scaffold ticket explicitly carries `**Test exception:** no-test-entry` (approved by the human before the verification entry exists) may verification be skipped while that entry is absent.
 
@@ -67,7 +78,7 @@ Only when an initial scaffold ticket explicitly carries `**Test exception:** no-
    ```
 
    Under the verification lock, `_merge-ticket.ps1`:
-   - Verifies clean worktrees and `Status: claimed` with all blockers `resolved`.
+   - Verifies clean worktrees, `Status: claimed`, all blockers `resolved`, and zero unchecked `- [ ]` Acceptance Criteria (unless `-AllowUncheckedAc` is explicitly passed).
    - Rebases onto `feat/<feature>` if it advanced.
    - Runs incremental full verification in WSL on the exact candidate SHA.
    - Acquires `tracker.lock`, records the verified candidate SHA, fast-forwards `feat/<feature>`, marks the ticket `resolved`, and appends the `done` comment.
@@ -108,7 +119,7 @@ Then set `**Status:** ready-for-agent` and append `- <date> abandoned.` under `#
 By default, PR creation waits until the human confirms feature closure:
 
 1. Run clean verification on `features/<feature>` under the verification lock (stop point 22 on failure).
-2. With a remote: push `feat/<feature>` (stop point 23 if refused) and open (or reuse) one **draft PR** against the primary branch using the `pr` skill template. Never mark a PR ready or merge without explicit human consent.
+2. With a remote: read `**Base branch:**` from `.scratch/<feature>/spec.md` (defaulting to the primary branch only when `spec.md` omits it and `feat/<feature>` is not stacked on another feature branch — if stacked, confirm the base branch before creating a PR). Push `feat/<feature>` (stop point 23 if refused) and open (or reuse) one **draft PR** with `gh pr create --draft --base <base-branch>` using the `pr` skill template. Never mark a PR ready or merge without explicit human consent.
 3. After the PR is merged on GitHub, run post-merge sync and cleanup:
 
    ```powershell

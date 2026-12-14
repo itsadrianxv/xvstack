@@ -19,7 +19,7 @@ Work from the current conversation, plus any spec/map/ticket path passed as an a
 
 ### 2. Explore the codebase (when needed)
 
-Use `GLOSSARY.md` vocabulary and respect `docs/adr/`. Look for prefactoring or legacy preparation needed before changing behavior ("make the change easy, then make the easy change").
+Use the repo's glossary vocabulary (check `docs/agents/domain.md`, e.g. `GLOSSARY.md` or `CONTEXT.md`) and respect `docs/adr/`. Look for prefactoring or legacy preparation needed before changing behavior ("make the change easy, then make the easy change").
 
 ### 3. Draft tickets and blocking edges
 
@@ -40,7 +40,7 @@ For a brand-new scaffold where the very first ticket introduces or precedes the 
 **Blocking edges decide parallelism.** Two tickets with no edge between them will be dispatched in parallel by `dispatch-tickets` in separate worktrees. Include an edge for **only** these two reasons:
 
 1. **Needs**: ticket B uses a module, public entry, fixture, characterization/watch-list baseline, convention, or decision produced by ticket A.
-2. **Same code**: tickets A and B do not depend on each other logically, but will edit the same passage of code and would collide at rebase/merge. Inspect the spec's target areas and the codebase to compare every pair of unlinked implementation tickets, and order colliding pairs with an explicit edge (annotate why).
+2. **Same code**: tickets A and B do not depend on each other logically, but will edit the same passage of code and would collide at rebase/merge. Inspect the spec's target areas and the codebase to compare every pair of unlinked implementation tickets, and order colliding pairs with an explicit edge. Keep `**Blocked by:**` strictly to clean `NN-slug` tokens (or `None`); put any rationale or external-branch notes in a separate `**Blocker notes:**` line so the dispatcher and linter never choke on narrative text.
 
 Remove any edge added merely to keep numbering sequential.
 
@@ -69,6 +69,8 @@ Acquire `tracker.lock` via `scripts/_with-lock.ps1 -Lock tracker`. Re-read `.scr
 **What to build:** (for `implementation`: the observable behavior from the caller's perspective. For `research`/`prototype`/`grilling`/`task`, replace with **Question:** and **Evidence required:** naming the question, sources/experiment, and what counts as done.)
 
 **Blocked by:** `<NN>-<slug>, ...` or `None`
+
+**Blocker notes:** `<optional: why shared-code edges exist or any external branch dependency>`
 
 **Design sources:** <relevant design doc/section and spec section, or map destination and linked evidence>
 

@@ -24,6 +24,7 @@ if (-not (Test-Path -LiteralPath $issuesRoot -PathType Container)) {
 }
 
 $terminalStatuses = @('resolved', 'closed', 'wontfix')
+$validStatuses = @('ready-for-agent', 'claimed', 'waiting-human', 'resolved', 'closed', 'wontfix')
 $validTypes = @('implementation', 'grilling', 'research', 'prototype', 'task')
 # Fullwidth ideographic full stop U+3002, fullwidth comma U+FF0C, enumeration comma U+3001.
 $cleanRefPattern = '^`?(\d+)(-[A-Za-z0-9_-]+)?(\.md)?`?[\u3002\uFF0C,.]?$'
@@ -139,6 +140,9 @@ try {
         if ([string]::IsNullOrWhiteSpace($ticket.Status)) {
             Add-Finding $warnings 'WARN' $ticket.File 'missing or empty **Status:** header'
         }
+        elseif ($ticket.Status -notin $validStatuses) {
+            Add-Finding $warnings 'WARN' $ticket.File ("unrecognized Status '{0}' (expected one of: {1})" -f $ticket.Status, ($validStatuses -join ', '))
+        }
         if ($null -ne $headingNumber -and $headingNumber -ne $number) {
             Add-Finding $findings $tag $ticket.File ("heading number {0} differs from filename number {1}" -f $headingNumber, $number)
         }
@@ -201,6 +205,15 @@ try {
                 Add-Finding $findings $tag $ticket.File ("blocker {0} depends on this ticket (cycle)" -f $blocker)
                 break
             }
+        }
+    }
+
+    # Pass 3: check spec.md metadata (non-blocking warning for stacked-PR base safety).
+    $specFile = Join-Path (Split-Path -Parent $issuesRoot) 'spec.md'
+    if (Test-Path -LiteralPath $specFile -PathType Leaf) {
+        $specBody = [System.IO.File]::ReadAllText($specFile, [System.Text.Encoding]::UTF8)
+        if ([string]::IsNullOrWhiteSpace((Get-HeaderValue -Header $specBody -Name 'Base branch'))) {
+            Add-Finding $warnings 'WARN' 'spec.md' 'missing **Base branch:** header (record the PR target branch, e.g. main or feat/<parent>, so stacked PRs never target the wrong base)'
         }
     }
 

@@ -48,7 +48,7 @@ Wayfinder orchestrates planning on its own: call `grilling` and `domain-modeling
 When invoked with a loose idea or new feature slug:
 
 1. **Name the destination.** Call `grilling` and `domain-modeling` to pin down the completion condition first (the destination fixes the scope).
-2. **Explore breadth-first.** Grill across the whole space to surface open decisions, dependencies, and unknowns. Check `GLOSSARY.md`, `docs/adr/`, and existing design docs.
+2. **Explore breadth-first.** Grill across the whole space to surface open decisions, dependencies, and unknowns. Check the repo glossary (`docs/agents/domain.md`, e.g. `GLOSSARY.md` or `CONTEXT.md`), `docs/adr/`, and existing design docs.
    - If a single conversation clears all fog, tell the user no `map.md` is needed and continue directly with `to-spec` and `to-tickets`.
 3. **Write `.scratch/<feature-slug>/map.md`** with the five sections above.
 4. **Publish initial tickets and spec.**
@@ -63,7 +63,7 @@ When invoked with an existing `<feature-slug>` or a dispatched `grilling` ticket
 1. **Load context.** Read `.scratch/<feature-slug>/map.md`, `spec.md` (if present), and new results from recently resolved tickets on demand.
    - If dispatched for a specific `grilling` ticket: claim that exact ticket under `tracker.lock` (`scripts/_with-lock.ps1 -Lock tracker`) first, read its opening question and linked evidence, and start there.
    - If user-initiated: follow the user's topic or propose the next decision whose prerequisite evidence has landed.
-2. **Discuss decisions.** Call `grilling` and `domain-modeling`. Clearly separate observed facts (from `research`/`prototype` tickets) from choices that belong to the human. Update `GLOSSARY.md` and `docs/adr/` inline when terms or hard-to-reverse decisions crystallize.
+2. **Discuss decisions.** Call `grilling` and `domain-modeling`. Clearly separate observed facts (from `research`/`prototype` tickets) from choices that belong to the human. Update the repo glossary (`docs/agents/domain.md`, e.g. `GLOSSARY.md` or `CONTEXT.md`) and `docs/adr/` inline when terms or hard-to-reverse decisions crystallize.
 3. **Update the map, spec, and tickets.**
    - Append settled decisions to *Decisions so far*, promote newly sharp fog out of *Not yet specified*, and record any newly excluded topics in *Out of scope*.
    - Update `spec.md` via `to-spec` for newly confirmed observable behavior.

@@ -58,13 +58,13 @@ Launch both fresh-context sub-agents together using the configured **code-review
 
 **Standards sub-agent prompt**:
 
-- Full diff command (`git -C <worktree> diff <fixed-point>...HEAD`) and commit list.
+- Full diff command (`git -C <main-worktree> diff <fixed-point>...<head-sha>`) and commit list. Always run read-only `git diff`/`log`/`show` from `<main-worktree>` (all worktrees share `.git/objects`), avoiding transient Windows ticket-worktree `Permission denied` errors.
 - Absolute paths to the standards-source files found in step 3, plus the full **smell baseline** pasted inline.
 - Brief: *"Report per file/hunk: (a) violations of documented standards citing file + rule (distinguish hard violations from judgement calls); (b) any baseline smell you spot, named and quoted (always judgement calls; repo standards override). Skip anything tooling enforces. Under 400 words."*
 
 **Spec sub-agent prompt** (skipped if no spec/ticket exists):
 
-- Full diff command and commit list.
+- Full diff command (`git -C <main-worktree> diff <fixed-point>...<head-sha>`) and commit list.
 - Absolute paths (or contents) of the ticket and `spec.md`.
 - Brief: *"Report: (a) spec/ticket requirements missing or partial; (b) unrequested behavior (scope creep); (c) requirements that appear wrong. Quote the exact spec/ticket line for each finding. Under 400 words."*
 

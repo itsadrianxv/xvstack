@@ -5,7 +5,7 @@ All specs, maps, and tickets live as local UTF-8 Markdown files under `.scratch/
 ## Layout
 
 - `.scratch/<feature-slug>/map.md`: multi-session planning index created by `$wayfinder` when needed.
-- `.scratch/<feature-slug>/spec.md`: confirmed observable behavior, acceptance criteria, and optional `## Watch list`.
+- `.scratch/<feature-slug>/spec.md`: confirmed observable behavior, `**Base branch:**` (PR target branch, e.g. `main` or stacked `feat/<parent>`), optional `**Design repo baseline:**`, acceptance criteria, and optional `## Watch list`.
 - `.scratch/<feature-slug>/issues/<NN>-<slug>.md`: one file per ticket, shared numbering across all types starting at `01`.
 
 ## Ticket fields
@@ -14,17 +14,20 @@ All specs, maps, and tickets live as local UTF-8 Markdown files under `.scratch/
 | --- | --- |
 | `**Type:**` | `implementation`, `research`, `prototype`, `grilling`, or `task`. Missing defaults to `implementation`. |
 | `**Loop:**` | `structure` or `behavior` (implementation tickets only). |
-| `**Blocked by:**` | Blocking ticket numbers in this feature (across any types), or `None`. Every blocker must be `resolved` before claiming. |
+| `**Blocked by:**` | Clean blocking ticket tokens in this feature (`NN-slug`, across any types), or `None`. Every blocker must be `resolved` before claiming. Put rationale/external notes in `**Blocker notes:**`, never inside `**Blocked by:**`. |
 | `**Design sources:**` | Design document paths and sections (or map destination and linked evidence). |
-| `**Status:**` | `ready-for-agent` (open), `claimed` (active), `resolved` (done), or user-retired (`closed` / `wontfix`). |
+| `**Status:**` | `ready-for-agent` (open), `claimed` (active), `waiting-human` (paused on an offline human-only checkpoint such as SIM/E2E — releases dispatcher worker slot), `resolved` (done), or user-retired (`closed` / `wontfix`). |
 
 ## Locking and atomic writes
 
-Protect concurrent reads/writes of tickets and `map.md` / `spec.md` with `scripts/_with-lock.ps1 -Lock tracker` (per-repo lock at `.scratch/.locks/tracker.lock`). Re-read inside the lock, allocate next numbers without reusing old ones, write UTF-8 via temp file + atomic replace, and preserve existing comments and claims.
+Prefer `scripts/_ticket.ps1` (`claim`, `comment`, `tick-ac`, `ready`, `stop`, `wait-human`, `resolve`, `abandon`) for standard ticket updates. For custom concurrent reads/writes of tickets and `map.md` / `spec.md`, write a temporary `.ps1` file and invoke `scripts/_with-lock.ps1 -Lock tracker -File <temp.ps1>` (never pipe here-strings or nest multi-line quotes in `-CommandLine`). Re-read inside the lock, allocate next numbers without reusing old ones, write UTF-8 (no BOM) via temp file + atomic replace, and preserve existing comments and claims.
+
+**No tombstones**: when correcting a spec, map, or ticket, update the text directly or append a dated comment under `## Comments`; never leave tombstone phrases ("stop point lifted") or strikethrough leftovers.
 
 ## Execution and feedback
 
-- Claim the exact ticket under `tracker.lock` before starting work and append session identity under `## Comments`. A session waiting on the human keeps its claim.
+- Claim the exact ticket under `tracker.lock` before starting work and append session identity under `## Comments`. A session waiting on an inline chat reply keeps its claim; if only an offline human step (e.g. SIM/E2E verification) remains, transition to `waiting-human` (`scripts/_ticket.ps1 -Action wait-human`) so the dispatcher frees the worker slot.
+- Before marking `ready to merge`, tick every satisfied `- [ ]` Acceptance Criterion (`- [x]`). `_merge-ticket.ps1` rejects tickets with unchecked boxes unless `-AllowUncheckedAc` is passed.
 - Record concrete outcomes on completion:
   - `implementation`: integrated commit SHA (written by `_merge-ticket.ps1`) plus `ready to merge` summary.
   - `research`: primary-source citations or reproducible experiment observations.
