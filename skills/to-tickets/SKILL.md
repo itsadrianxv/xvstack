@@ -26,8 +26,8 @@ Use the repo's glossary vocabulary (check `docs/agents/domain.md`, e.g. `GLOSSAR
 All five ticket types share one numbered sequence per feature (`01`, `02`, ...) and may depend on each other across types:
 
 - **`implementation`**: vertical **tracer-bullet** slice delivering one observable behavior (or one structural move), verifiable on its own, sized for a single fresh session. Choose `**Loop:**`:
-  - `structure`: on legacy code, assign identifying change points, finding test seams, breaking dependencies, writing characterization/watch-list tests, or moving code without changing behavior to a structure ticket. Make dependent behavior tickets block on it.
-  - `behavior`: introduce or change one observable behavior through the agreed public entry.
+  - `structure`: on legacy code, assign identifying change points, finding test seams, breaking dependencies, writing characterization/watch-list tests, introducing steppable/fault-injectable test seams, or moving code without changing behavior to a structure ticket. Make dependent behavior tickets block on it.
+  - `behavior`: introduce or change one observable behavior through the agreed public entry. When `spec.md` defines `INV-*` or `F-*` rows (per `docs/agents/testing-policy.md`), follow ID-only discipline: cite relevant `INV-*`/`F-*` IDs in 1–2 concise acceptance criteria without copying prose definitions or fault tables.
 - **`research`**: investigate a sharp question against primary sources or a reproducible experiment.
 - **`prototype`**: build a throwaway prototype to test a state model, interface, or UI feel.
 - **`grilling`**: a focused human decision session (state opening question, scope affected, evidence to read, and target outcome). May be pre-planned behind a `research`/`prototype` blocker.

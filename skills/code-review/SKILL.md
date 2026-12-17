@@ -1,16 +1,17 @@
 ---
 name: code-review
-description: "Review changes since a fixed point (commit, branch, tag, or merge-base) along two axes: Standards (documented repo standards + smell baseline) and Spec (faithfulness to the ticket/spec). Runs both reviews in parallel fresh-context sub-agents and reports them side by side."
+description: "Review changes since a fixed point (commit, branch, tag, or merge-base) along Standards, Spec, and (when docs/agents/testing-policy.md exists and triggers on stateful/persistence/concurrency/queue/clock/protocol changes) Adversarial & Invariant axes in parallel fresh-context sub-agents."
 ---
 
 # Code Review
 
-Two-axis review of the diff between `HEAD` and a fixed point:
+Multi-axis review of the diff between `HEAD` and a fixed point:
 
 - **Standards**: does the code conform to this repo's documented coding standards and avoid code smells?
 - **Spec**: does the code faithfully implement the originating ticket / spec?
+- **Adversarial** *(trigger-activated when `docs/agents/testing-policy.md` exists)*: when the diff touches stateful lifecycles, persistence/recovery, concurrency/atomics, queues/backpressure, clocks/cutoffs/timeouts, or venue/wire protocols, stress-test invariants and failure interleavings. Skip if `docs/agents/testing-policy.md` is absent or for pure docs, config-only, or thin schema diffs.
 
-Both axes run as **parallel sub-agents with fresh context windows** so neither axis pollutes the other, then this skill aggregates both reports side by side.
+All active axes run as **parallel sub-agents with fresh context windows** so no axis pollutes another, then this skill aggregates all reports side by side.
 
 ## Process
 
@@ -52,9 +53,9 @@ Baseline smells (*what it is* -> *how to fix*):
 - **Middle Man**: wrapper that mostly delegates onward -> remove and call the target directly.
 - **Refused Bequest**: subclass/implementer ignores most of what it inherits -> replace inheritance with composition.
 
-### 4. Spawn both sub-agents in parallel
+### 4. Spawn active sub-agents in parallel
 
-Launch both fresh-context sub-agents together using the configured **code-review model and reasoning effort** (via `delegate_task` if a different provider/model/reasoning setting is configured in `AGENTS.md`, or native subagent when inheriting).
+If `docs/agents/testing-policy.md` exists, check the diff against its `Trigger scope` to determine whether the **Adversarial** axis fires. Launch all active fresh-context sub-agents together using the configured **code-review model and reasoning effort** (via `delegate_task` if a different provider/model/reasoning setting is configured in `AGENTS.md`, or native subagent when inheriting).
 
 **Standards sub-agent prompt**:
 
@@ -68,8 +69,14 @@ Launch both fresh-context sub-agents together using the configured **code-review
 - Absolute paths (or contents) of the ticket and `spec.md`.
 - Brief: *"Report: (a) spec/ticket requirements missing or partial; (b) unrequested behavior (scope creep); (c) requirements that appear wrong. Quote the exact spec/ticket line for each finding. Under 400 words."*
 
+**Adversarial sub-agent prompt** *(spawned only when `docs/agents/testing-policy.md` exists and its Trigger scope fires)*:
+
+- Full diff command (`git -C <main-worktree> diff <fixed-point>...<head-sha>`) and commit list.
+- Absolute path to `docs/agents/testing-policy.md`, plus the ticket and `spec.md` (when present).
+- Brief: *"Apply the Adversarial & Invariant review checklist in `docs/agents/testing-policy.md`. Report concrete bugs or missing `INV-*`/`F-*` enforcement separately from spec invariant ambiguities or behavioral trade-offs, citing exact file/line and a concrete counterexample trace. Under 400 words."*
+
 ### 5. Aggregate
 
-Present the two reports verbatim (or lightly cleaned) under `## Standards` and `## Spec`. Do **not** merge or rerank findings across axes.
+Present the active reports verbatim (or lightly cleaned) under `## Standards`, `## Spec`, and (when triggered) `## Adversarial` (otherwise note `"Adversarial: skipped (no testing-policy.md or outside Trigger scope)"`). Do **not** merge or rerank findings across axes.
 
 End with a one-line summary: total findings per axis and the worst issue within each axis (if any).

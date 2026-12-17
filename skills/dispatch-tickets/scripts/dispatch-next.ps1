@@ -44,6 +44,8 @@ function Get-Field {
 function Read-JsonArray {
     param([AllowNull()][string]$Text)
     if ([string]::IsNullOrWhiteSpace($Text)) { return @() }
+    $Text = $Text.TrimStart([char]0xFEFF)
+    if ([string]::IsNullOrWhiteSpace($Text)) { return @() }
     $value = $Text | ConvertFrom-Json
     if ($null -eq $value) { return @() }
     return @($value)
@@ -248,6 +250,7 @@ try {
                     title    = $ticket.title
                     threadId = $threadId
                     link     = $threadLink
+                    reason   = 'pending-request'
                 })
             }
             elseif ($null -eq $latestThread -or $threadStatus -in $deadStatuses) {
@@ -282,12 +285,14 @@ try {
                     title    = $ticket.title
                     threadId = $threadId
                     link     = $threadLink
+                    reason   = 'pending-request'
                 })
             }
         }
     }
 
     $blocked = [System.Collections.Generic.List[object]]::new()
+    $blockedExternal = [System.Collections.Generic.List[object]]::new()
     $pending = [System.Collections.Generic.List[object]]::new()
     $warnings = [System.Collections.Generic.List[string]]::new()
 
@@ -319,6 +324,14 @@ try {
             })
             continue
         }
+        if ($ticket.statusKey -eq 'blocked-external') {
+            $blockedExternal.Add([ordered]@{
+                file   = $ticket.file
+                title  = $ticket.title
+                status = $ticket.status
+            })
+            continue
+        }
         if ($ticket.statusKey -notin @('ready-for-agent', 'claimed', 'waiting-human')) {
             $pending.Add([ordered]@{
                 file   = $ticket.file
@@ -344,9 +357,9 @@ try {
     }
 
     $launch = [System.Collections.Generic.List[object]]::new()
+    $frontier = [System.Collections.Generic.List[object]]::new()
     $freeSlots = [Math]::Max(0, $MaxSessions - $occupied.Count)
     foreach ($ticket in ($tickets | Sort-Object number)) {
-        if ($launch.Count -ge $freeSlots) { break }
         if ($ticket.statusKey -ne 'ready-for-agent' -or $ticket.badType -or $ticket.cycle -or $ticket.missing.Count -gt 0 -or $ticket.edgeErrors.Count -gt 0) {
             continue
         }
@@ -355,14 +368,31 @@ try {
         })
         if ($unresolved.Count -gt 0 -or $occupied.Contains($ticket.file)) { continue }
 
-        [void]$occupied.Add($ticket.file)
-        $launch.Add([ordered]@{
-            file        = $ticket.file
-            path        = $ticket.path
-            title       = $ticket.title
-            type        = $ticket.type
-            threadTitle = "$Feature / $($ticket.file)"
-        })
+        if ($launch.Count -lt $freeSlots) {
+            $launch.Add([ordered]@{
+                file        = $ticket.file
+                path        = $ticket.path
+                title       = $ticket.title
+                type        = $ticket.type
+                threadTitle = "$Feature / $($ticket.file)"
+            })
+        }
+        else {
+            $frontier.Add([ordered]@{
+                file   = $ticket.file
+                title  = $ticket.title
+                type   = $ticket.type
+                reason = 'session-cap'
+            })
+        }
+    }
+
+    $hasImplLaunch = @($launch | Where-Object { $_.type -eq 'implementation' }).Count -gt 0
+    if ($hasImplLaunch) {
+        $featTree = Join-Path $MainWorktree (Join-Path '.worktrees' (Join-Path 'feat' $Feature))
+        if (-not [System.IO.Directory]::Exists($featTree)) {
+            $warnings.Add("Missing integration worktree '$featTree'; create feat/$Feature from main before running implementation tickets to avoid Stop Point 17.")
+        }
     }
 
     $openCount = @($tickets | Where-Object { $_.statusKey -notin $terminalTicketStatuses }).Count
@@ -375,11 +405,13 @@ try {
         maxSessions     = $MaxSessions
         occupied        = @($occupied | Sort-Object)
         launch          = [object[]]$launch.ToArray()
+        frontier        = [object[]]$frontier.ToArray()
         waitingUser     = [object[]]$waitingUser.ToArray()
         waitingHuman    = [object[]]$waitingHuman.ToArray()
         needsAttention  = [object[]]$needsAttention.ToArray()
         interrupted     = [object[]]$interrupted.ToArray()
         blocked         = [object[]]$blocked.ToArray()
+        blockedExternal = [object[]]$blockedExternal.ToArray()
         pending         = [object[]]$pending.ToArray()
         retiredBlockers = [object[]]$retiredBlockers.ToArray()
         warnings        = [object[]]$warnings.ToArray()

@@ -9,18 +9,20 @@ Work the tree in **rounds**. The **frontier** is every decision whose prerequisi
 
 Keep a one-line **settled ledger** (`Settled: Q1=..., Q2=...`) at the top of each follow-up round and ask **only still-open questions** — never reprint already-answered questions verbatim (if a retry or partial answer occurs, acknowledge what was already answered and restate only the remaining open question(s)).
 
+Keep every question **atomic**: exactly **one decision per `Q<n>`** with one recommendation, so the user can parse it at a glance and answer with a single choice (e.g., `Q1: A`). When a topic contains multiple independent choices, split them into separate `Q<n>` labels — never bundle sub-questions (`1.`, `2.`, `A1/B1`) or compound decisions under one `Q<n>`.
+
 Format a round like so:
 
 ```
-❓ **Q1** - **<question title>**: <question body, might be multiple paragraphs, including multiple choices>
+❓ **Q1** - **<question title>**: <one concise decision and its choices>
 
-➡️ <your recommended answer>
+➡️ <one recommended answer>
 
 ---
 
-❓ **Q2** - **<question title>**: <question body, might be multiple paragraphs, including multiple choices>
+❓ **Q2** - **<question title>**: <one concise decision and its choices>
 
-➡️ <your recommended answer>
+➡️ <one recommended answer>
 ```
 
 Each round the user answers reshapes the tree: settled decisions push the frontier outward and unblock questions that depended on them. Recompute the frontier and ask the next round. A question whose answer depends on another question still open in this round belongs to a _later_ round, not this one.

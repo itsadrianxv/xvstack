@@ -16,7 +16,7 @@ All sessions read and update the same local Markdown files under `.scratch/<feat
 | `**Loop:**` | `structure` or `behavior` (implementation tickets only). |
 | `**Blocked by:**` | Blocking ticket numbers in this feature, or `None`. Every blocker must be `resolved` before claiming. |
 | `**Design sources:**` | Design document paths and sections (or map destination/evidence). Missing is stop point 15 for implementation tickets. |
-| `**Status:**` | `ready-for-agent` (open), `claimed` (in progress), `waiting-human` (paused on an offline human-only checkpoint such as SIM/E2E — releases dispatcher worker slot), `resolved` (completed), or user-retired (`closed` / `wontfix`). |
+| `**Status:**` | `ready-for-agent` (open), `claimed` (in progress), `waiting-human` (paused on an offline human-only checkpoint such as SIM/E2E — releases dispatcher worker slot), `blocked-external` (paused on an external prerequisite), `resolved` (completed), or user-retired (`closed` / `wontfix`). |
 
 ## Atomic updates under tracker.lock
 

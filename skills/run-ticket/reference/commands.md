@@ -82,7 +82,8 @@ Only when an initial scaffold ticket explicitly carries `**Test exception:** no-
    - Rebases onto `feat/<feature>` if it advanced.
    - Runs incremental full verification in WSL on the exact candidate SHA.
    - Acquires `tracker.lock`, records the verified candidate SHA, fast-forwards `feat/<feature>`, marks the ticket `resolved`, and appends the `done` comment.
-   - On retry after an interrupted fast-forward, checks ancestry of the recorded candidate SHA and finishes recording `resolved` without re-verifying.
+   - Automatically removes the clean ticket worktree, deletes `<feature>/<ticket>` via `git -C .worktrees/feat/<feature> branch -d` (verifying ancestry against `feat/<feature>`, not `main`), and cleans up its WSL mirror (pass `-KeepWorktree` to skip cleanup).
+   - On retry after an interrupted fast-forward, checks ancestry of the recorded candidate SHA, finishes recording `resolved` without re-verifying, and completes cleanup.
 
    | Exit code | Meaning | Next step |
    | --- | --- | --- |
@@ -94,13 +95,15 @@ Only when an initial scaffold ticket explicitly carries `**Test exception:** no-
 
 ## Clean up after merge
 
-Only after `_merge-ticket.ps1` confirms integration:
+`_merge-ticket.ps1` performs all three cleanup steps automatically after confirming integration. Only run them manually if `_merge-ticket.ps1` printed a `CLEANUP WARNING` or was invoked with `-KeepWorktree`:
 
 ```powershell
 git -C <repo> worktree remove <repo>\.worktrees\<feature>\<ticket>
-git -C <repo> branch -d <feature>/<ticket>
-wsl.exe -d <distro> --cd <repo> --exec bash scripts/_verify-worktree.sh tickets/<feature>/<ticket> cleanup
+git -C <repo>\.worktrees\feat\<feature> branch -d <feature>/<ticket>
+$env:WSL_UTF8 = '1'; wsl.exe -d <distro> --cd <repo> --exec bash scripts/_verify-worktree.sh tickets/<feature>/<ticket> cleanup
 ```
+
+Note: always run `branch -d` from `<repo>\.worktrees\feat\<feature>` (whose `HEAD` is `feat/<feature>`), **not** from `<repo>` (`main`), otherwise Git rejects the branch as unmerged.
 
 ## Abandon a ticket (human-driven)
 

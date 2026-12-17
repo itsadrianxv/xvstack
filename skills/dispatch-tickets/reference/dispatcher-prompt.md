@@ -57,6 +57,7 @@ Run these three steps in order:
          ```
    - **Report** concisely in this thread:
      - Launched tickets (ticket title + verbatim thread `link`)
-     - Occupied / running tickets, any `waitingUser` items (with verbatim `link`), any `waitingHuman` checkpoints (slot-free, waiting on offline human action), and any `needsAttention` items (`claimed` tickets whose thread is `completed`/`idle` without a pending request)
+     - Pre-existing occupied / running tickets (`occupied` excludes freshly launched tickets), any `waitingUser` items with their `reason` and verbatim `link`, any `waitingHuman` checkpoints (slot-free, waiting on offline human action), and any `needsAttention` items (`claimed` tickets whose thread is `completed`/`idle` without a pending request)
+     - Any `frontier` tickets (ready and unblocked, queued behind `MaxSessions` — always list them explicitly so nothing is hidden)
      - Any `interrupted` tickets (state the thread `link` or "thread not found", note resuming in that thread vs running the abandon commands in the JSON; never auto-relaunch or auto-abandon)
-     - Any `retiredBlockers`, `blocked` (if nothing launched), `pending`, `warnings`, or `_lint-tickets.ps1` output
+     - Any `blockedExternal`, `retiredBlockers`, `blocked` (if nothing launched), `pending`, `warnings`, or `_lint-tickets.ps1` output

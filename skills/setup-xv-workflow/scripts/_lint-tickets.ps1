@@ -24,7 +24,7 @@ if (-not (Test-Path -LiteralPath $issuesRoot -PathType Container)) {
 }
 
 $terminalStatuses = @('resolved', 'closed', 'wontfix')
-$validStatuses = @('ready-for-agent', 'claimed', 'waiting-human', 'resolved', 'closed', 'wontfix')
+$validStatuses = @('ready-for-agent', 'claimed', 'waiting-human', 'blocked-external', 'resolved', 'closed', 'wontfix')
 $validTypes = @('implementation', 'grilling', 'research', 'prototype', 'task')
 # Fullwidth ideographic full stop U+3002, fullwidth comma U+FF0C, enumeration comma U+3001.
 $cleanRefPattern = '^`?(\d+)(-[A-Za-z0-9_-]+)?(\.md)?`?[\u3002\uFF0C,.]?$'
