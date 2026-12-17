@@ -1,0 +1,5 @@
+interface:
+  display_name: "Review Loop"
+  short_description: "Use when the user says 'review loop'"
+policy:
+  allow_implicit_invocation: false
