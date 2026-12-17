@@ -87,7 +87,7 @@ each old ID as `resolved` or `still open: <reason>`.
 Do not push during the loop. Push after approval only if asked. When pushing to
 a PR, add above the model blurb:
 
-`Reviewed with sol-loop: <N> rounds with <model display name>. Verdict: approved.`
+`Reviewed with review-loop: <N> rounds with <model display name>. Verdict: approved.`
 
 Summarize: rounds, model used, diff size before/after, what changed, declined
 findings, and whether you pushed.

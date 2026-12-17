@@ -7,7 +7,8 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[0-9]+-[a-z0-9]+(-[a-z0-9]+)*$')][string]$Ticket,
     [string]$VerifyEntry = 'scripts/verify.sh',
     [ValidateRange(0, 1440)][int]$WaitMinutes = 30,
-    [switch]$AllowUncheckedAc
+    [switch]$AllowUncheckedAc,
+    [switch]$KeepWorktree
 )
 
 $ErrorActionPreference = 'Stop'
@@ -81,6 +82,45 @@ function Set-Done([string]$Body, [string]$Sha) {
     Save-Ticket ($body.TrimEnd() + [Environment]::NewLine + "- $(Get-Date -Format yyyy-MM-dd) done. Integrated $Sha." + [Environment]::NewLine)
 }
 
+function Invoke-TicketCleanup {
+    if ($KeepWorktree) { return }
+    $warnings = [System.Collections.Generic.List[string]]::new()
+    try {
+        if (Test-Path -LiteralPath $ticketTree) {
+            Assert-WorktreePath $ticketTree
+            & git -C $repo worktree remove $ticketTree
+            if ($LASTEXITCODE -ne 0) { $warnings.Add("git worktree remove failed for $ticketTree") }
+        }
+    }
+    catch {
+        $warnings.Add("worktree removal error: $($_.Exception.Message)")
+    }
+    try {
+        $branchExists = & git -C $featureTree branch --list $ticketBranch
+        if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace(($branchExists -join ''))) {
+            # Run from $featureTree so HEAD is feat/$Feature and safe -d verifies ancestry against the integration branch.
+            & git -C $featureTree branch -d $ticketBranch
+            if ($LASTEXITCODE -ne 0) { $warnings.Add("git -C $featureTree branch -d $ticketBranch failed") }
+        }
+    }
+    catch {
+        $warnings.Add("branch deletion error: $($_.Exception.Message)")
+    }
+    try {
+        & wsl.exe -d $distro --cd $repo --exec bash scripts/_verify-worktree.sh "tickets/$ticketBranch" cleanup
+        if ($LASTEXITCODE -ne 0) { $warnings.Add("WSL mirror cleanup failed for tickets/$ticketBranch") }
+    }
+    catch {
+        $warnings.Add("WSL mirror cleanup error: $($_.Exception.Message)")
+    }
+    if ($warnings.Count -eq 0) {
+        Write-Host "Cleaned up worktree, branch, and WSL mirror for $ticketBranch"
+    }
+    else {
+        [Console]::Error.WriteLine("CLEANUP WARNING (merge already succeeded): " + ($warnings -join '; '))
+    }
+}
+
 try {
     if (-not (Test-Path -LiteralPath $ticketFile -PathType Leaf)) {
         Fail 24 "Ticket file not found: $ticketFile"
@@ -108,6 +148,7 @@ try {
             }
             if ($LASTEXITCODE -eq 124) { Fail 124 'Tracker lock timed out' }
             Write-Host "Integrated $sha"
+            Invoke-TicketCleanup
             return
         }
 
@@ -162,6 +203,7 @@ try {
         }
         if ($LASTEXITCODE -eq 124) { Fail 124 'Tracker lock timed out' }
         Write-Host "Integrated $candidate"
+        Invoke-TicketCleanup
     }
     if ($LASTEXITCODE -eq 124) { exit 124 }
 }

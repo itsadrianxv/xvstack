@@ -1,6 +1,6 @@
 # Good Tests and Boundary Mocking
 
-Reference rules for writing durable tests during `run-ticket`.
+Reference rules for writing durable tests during `run-ticket`. When `docs/agents/testing-policy.md` exists, also follow it for invariant rungs, property/parameterized test layer selection, dual oracles, steppable seams, and no-sleep / no-log-assertion rules.
 
 ## Good tests vs anti-patterns
 

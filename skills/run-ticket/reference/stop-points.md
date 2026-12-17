@@ -21,7 +21,7 @@ After every step of `run-ticket`, check where you are against this table. A matc
 | 13 | A ticket turns out much larger than scoped | Explain what it actually entails. Split the ticket? | On surprise |
 | 14 | Ticket is merged | Output the completion report and end the session. | Mandatory |
 | 15 | Before claiming or committing: design sources, `spec.md`, or ticket changed in a way affecting this ticket; or ticket lacks `Design sources` | Paste changed passages and work done so far. Which holds? | On surprise |
-| 16 | Code review reports an ambiguity in design or spec meaning | Quote the finding and the spec/design passage it cites. | On surprise |
+| 16 | Code review (Spec or Adversarial axis) reports an ambiguity in design, spec meaning, or an unspecified invariant trade-off | Quote the finding and the spec/design passage it cites. | On surprise |
 | 17 | Session start: integration worktree missing or dirty | Paste `git status --short` or missing path. | On surprise |
 | 18 | Lock wait timed out (exit 124) | State which lock timed out after waiting. | On surprise |
 | 19 | Rebase: both sides edited the same entry, row, or paragraph of a `.md` file (rebase aborted) | Paste both versions. Which holds? | On surprise |

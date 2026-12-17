@@ -100,15 +100,14 @@ If you discover **unplanned structural work** required before this behavior can 
 
 5. **Refactor.** If the green code calls for local cleanup or deepening, do it in a separate commit and re-run full verification under the lock.
 
-6. **Review.** Spawn two parallel sub-agents with fresh context windows, one per axis of the `code-review` skill:
+6. **Review.** Run the `code-review` skill in parallel fresh-context sub-agents (Standards + Spec, plus the trigger-activated 3rd **Adversarial** axis when `docs/agents/testing-policy.md` exists and the diff hits its Trigger scope):
    - Use the **code-review model and reasoning effort** configured in `AGENTS.md` (or inherit if unset).
-   - Both receive this ticket's commit log and diff since its base on `feat/<feature-slug>`. Instruct reviewers to run read-only `git -C <repo> diff <base-sha>..<head-sha>` / `log` / `show` from the **main working tree** (all worktrees share `.git/objects`, avoiding transient Windows worktree lock/permission errors).
-   - **Standards** sub-agent also receives the repository's coding standards files (including `AGENTS.md`'s coding-standards section and `CLAUDE.md`/`CONTRIBUTING.md` if present) plus the Fowler smell baseline from `code-review`.
-   - **Spec** sub-agent also receives the ticket file and `spec.md`. Neither sees the other axis's materials.
-   - Fix any finding that violates a documented standard in its own commit, with full verification green under the lock.
-   - Stop for any finding about design or spec ambiguity (stop point 16).
+   - Each axis receives this ticket's commit log and diff since its base on `feat/<feature-slug>`. Instruct reviewers to run read-only `git -C <repo> diff <base-sha>..<head-sha>` / `log` / `show` from the **main working tree** (all worktrees share `.git/objects`, avoiding transient Windows worktree lock/permission errors).
+   - Each axis receives only its own materials (Standards: repo coding standards + Fowler smell baseline; Spec: ticket + `spec.md`; Adversarial when triggered: `docs/agents/testing-policy.md` + ticket + `spec.md` invariants/faults).
+   - Fix any hard standard violation or concrete Adversarial bug / missing `INV-*`/`F-*` check in its own commit, with full verification green under the lock.
+   - Stop for any finding about design/spec ambiguity or an unspecified invariant trade-off (stop point 16).
 
-   Done when both reports are aggregated, hard standard violations are fixed and verified, and no spec ambiguity remains open.
+   Done when all active review reports are aggregated, concrete findings are fixed and verified, and no spec/invariant ambiguity remains open.
 
 7. **Record.** Tick every satisfied `- [ ]` Acceptance Criterion and append the `ready to merge` comment under `tracker.lock` via `pwsh -NoProfile -File <repo>\scripts\_ticket.ps1 -Feature <feature-slug> -Ticket <NN>-<slug> -Action ready -Commits "<hashes>" -Changed "<summary>" -Review "<outcome>" -AllAc` (keep `Status: claimed`; `_merge-ticket.ps1` refuses to integrate tickets with unchecked Acceptance Criteria unless `-AllowUncheckedAc` is explicitly passed).
 
@@ -122,19 +121,19 @@ If you discover **unplanned structural work** required before this behavior can 
 
    Done when the ticket branch replays cleanly on `feat/<feature-slug>`.
 
-2. **Merge run.** Run `pwsh -NoProfile -File <repo>\scripts\_merge-ticket.ps1 -Feature <feature-slug> -Ticket <NN>-<slug>` from the Windows main working tree. Under the machine-wide verification lock it rebases if needed, runs full verification in WSL on the exact candidate commit, checks the ticket under `tracker.lock`, fast-forwards `feat/<feature-slug>`, and marks the ticket `resolved`.
+2. **Merge run.** Run `pwsh -NoProfile -File <repo>\scripts\_merge-ticket.ps1 -Feature <feature-slug> -Ticket <NN>-<slug>` from the Windows main working tree. Under the machine-wide verification lock it rebases if needed, runs full verification in WSL on the exact candidate commit, checks the ticket under `tracker.lock`, fast-forwards `feat/<feature-slug>`, marks the ticket `resolved`, and removes the clean ticket worktree, merged local branch, and WSL mirror.
    - Exit 124 (or 18): lock timeout -> stop point 18.
    - Rebase conflict -> stop point 20.
    - Verification red -> stop point 21 (if a test passes when run alone, note the flake in comments and retry once).
    - Precondition or unexpected failure -> stop point 24.
 
-3. **Clean up.** Once integration is confirmed, remove the clean ticket worktree, delete the merged local ticket branch, and clean up its WSL mirror directory as [commands](reference/commands.md) describes. Keep all three if the session stopped or was interrupted.
+3. **Verify cleanup.** Confirm `_merge-ticket.ps1` reported cleanup success; only if it emitted a `CLEANUP WARNING` (or was invoked with `-KeepWorktree`) should you run the manual fallback commands in [commands](reference/commands.md). Keep all three (worktree, branch, WSL mirror) if the session stopped or was interrupted.
 
 4. **Feature PR rule.** By default, draft PR creation and clean feature verification wait until the human confirms feature closure (see `commands.md`). Only push or open a draft PR inside a ticket session if `AGENTS.md` explicitly overrides this rule (for example, pushing after the first and last merge).
 
 ## Testing and test doubles
 
-Every test must verify observable behavior through a public seam and survive internal refactoring. Consult [testing](reference/testing.md) for concrete examples.
+Every test must verify observable behavior through a public seam and survive internal refactoring. Consult [testing](reference/testing.md) for boundary mocking examples, and `docs/agents/testing-policy.md` (when present) for invariant layers, steppable seams, and observable-assertion rules.
 
 - **Good tests**: describe *what* the system does from a caller's perspective; assert through the public interface; use independent expected values (known literals or worked examples from the spec).
 - **Avoid anti-patterns**:
@@ -146,20 +145,23 @@ Every test must verify observable behavior through a public seam and survive int
 
 ## After the merge: report, then end
 
-Output this report and end your turn without claiming another ticket:
+Output the report directly as rendered Markdown (**never wrap the report in a code fence or code block**, or it will not render), following this layout, and end your turn without claiming another ticket:
 
-```text
-Done: <NN> <title>
-Commits: <integrated hashes on feat/<feature-slug>>
-Changed: <one or two sentences>
-Watch-list tests rewritten: <names, or none>
-Review: <findings fixed, or none>
-Left for later tickets: <modules, fixtures, conventions, or none>
-Merged: into feat/<feature-slug> at <integrated SHA>
-Still on the frontier: <eligible ticket titles, or none>
+```markdown
+### Done: <NN> <title>
+
+<One or two sentences summarizing what changed.>
+
+- **Merged:** `feat/<feature-slug>` at `<integrated SHA>` (commits: `<short hashes>`)
+- **Review:** <findings fixed, or "Clean">
+- **Watch-list rewritten:** <names> *(omit bullet if none)*
+- **Left for later tickets:** <modules, fixtures, conventions> *(omit bullet if none)*
+
+**Still on the frontier:**
+- <eligible ticket titles, one per bullet; or "None">
 ```
 
-If this ticket answered or narrowed an open question in `.scratch/<feature-slug>/map.md`, append a short note naming the question, the evidence, suggested map/spec wording, and invite the human to run a planning session.
+If this ticket answered or narrowed an open question in `.scratch/<feature-slug>/map.md`, append a short **Open question update** section naming the question, the evidence, suggested map/spec wording, and invite the human to run a planning session.
 
 ## Interrupted
 

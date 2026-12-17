@@ -16,7 +16,7 @@ All specs, maps, and tickets live as local UTF-8 Markdown files under `.scratch/
 | `**Loop:**` | `structure` or `behavior` (implementation tickets only). |
 | `**Blocked by:**` | Clean blocking ticket tokens in this feature (`NN-slug`, across any types), or `None`. Every blocker must be `resolved` before claiming. Put rationale/external notes in `**Blocker notes:**`, never inside `**Blocked by:**`. |
 | `**Design sources:**` | Design document paths and sections (or map destination and linked evidence). |
-| `**Status:**` | `ready-for-agent` (open), `claimed` (active), `waiting-human` (paused on an offline human-only checkpoint such as SIM/E2E — releases dispatcher worker slot), `resolved` (done), or user-retired (`closed` / `wontfix`). |
+| `**Status:**` | `ready-for-agent` (open), `claimed` (active), `waiting-human` (paused on an offline human-only checkpoint such as SIM/E2E — releases dispatcher worker slot), `blocked-external` (paused on an external prerequisite), `resolved` (done), or user-retired (`closed` / `wontfix`). |
 
 ## Locking and atomic writes
 

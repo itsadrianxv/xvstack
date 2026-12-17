@@ -16,8 +16,9 @@ Install one scheduled **dispatcher** for `<feature-slug>` in the Windows main wo
    - Confirm `.scratch/<feature-slug>/issues/` contains at least one `NN-*.md` ticket file. If empty or missing, stop and ask the user to run `/to-tickets` first.
    - Confirm `[max sessions]` (if provided) is a positive integer; otherwise default to `3`.
    - Call `list_scheduled_tasks`. If a task titled `Ticket relay: <feature-slug>` already exists, stop and show it to the user instead of creating a duplicate.
+   - If the feature contains any open `implementation` ticket and `<main-worktree>\.worktrees\feat\<feature-slug>` does not exist yet, verify `<main-worktree>` is clean on the primary branch (`main`) and create the integration worktree (`git -C <main-worktree> worktree add -b feat/<feature-slug> .worktrees/feat/<feature-slug> main`) — or ask the user if `main` is dirty or another base is intended — before launching the first round. This avoids Stop Point 17 halting freshly dispatched implementation tickets.
 
-   Done when preconditions pass and no duplicate dispatcher exists.
+   Done when preconditions pass, any needed integration worktree exists, and no duplicate dispatcher exists.
 
 2. **Read model configuration from `AGENTS.md`.**
    Read `<main-worktree>\AGENTS.md`'s model section (if present) and capture the configured `modelSelection` (or `inherit` when unspecified) for each dispatcher role:
