@@ -14,18 +14,21 @@ All sessions read and update the same local Markdown files under `.scratch/<feat
 | --- | --- |
 | `**Type:**` | `implementation`, `research`, `prototype`, `grilling`, or `task`. Missing defaults to `implementation`. |
 | `**Loop:**` | `structure` or `behavior` (implementation tickets only). |
+| `**Wave:**` | Positive integer PR wave (`1`, `2`, ...) on `implementation` tickets when `waves.md` is present. Omit (defaults to `1`) for single-PR features. |
 | `**Blocked by:**` | Blocking ticket numbers in this feature, or `None`. Every blocker must be `resolved` before claiming. |
 | `**Design sources:**` | Design document paths and sections (or map destination/evidence). Missing is stop point 15 for implementation tickets. |
 | `**Status:**` | `ready-for-agent` (open), `claimed` (in progress), `waiting-human` (paused on an offline human-only checkpoint such as SIM/E2E — releases dispatcher worker slot), `blocked-external` (paused on an external prerequisite), `resolved` (completed), or user-retired (`closed` / `wontfix`). |
 
 ## Atomic updates under tracker.lock
 
-Prefer `scripts/_ticket.ps1` for standard ticket transitions (`claim`, `comment`, `tick-ac`, `ready`, `stop`, `wait-human`, `resolve`, `abandon`). For any custom write to a ticket or `spec.md`'s watch list:
+Prefer `scripts/_ticket.ps1` for standard ticket transitions (`claim`, `comment`, `tick-ac`, `ready`, `stop`, `wait-human`, `resolve`, `set-status`, `abandon`, `publish`, `rewire`; supports `-Message`, `-MessageFile`, or `-Stdin` piping; normalizes UTF-8 no-BOM + LF and replaces atomically via `[IO.File]::Move($tmp, $dst, $true)`). Exit codes: `10` already claimed, `11` wrong status, `12` unresolved blocker, `13` overwrite refused on publish, `14` lint failed after publish.
 
-1. Acquire `tracker.lock` via `scripts/_with-lock.ps1 -Lock tracker -File <temp.ps1>` (never nest multi-line quotes in `-CommandLine` or pipe here-strings).
+For any custom write to a ticket or `spec.md`'s watch list:
+
+1. Pipe a script into `scripts/_with-lock.ps1 -Lock tracker -Stdin` (or `-File <temp.ps1>`; never nest multi-line quotes in `-CommandLine`).
 2. Re-read the target file inside the lock to avoid clobbering concurrent sessions.
 3. Update only your own ticket (or your own confirmed watch-list row), preserving other comments and edits.
-4. Write UTF-8 (no BOM) via temp file + atomic replace.
+4. Write UTF-8 (no BOM) + LF via temp file + `[IO.File]::Move($tmp, $dst, $true)` (never `[IO.File]::Replace($tmp, $dst, $null)`).
 5. **No tombstones**: replace superseded prose directly or append a dated comment under `## Comments`; never leave tombstone notes like "stop point lifted" or strikethrough leftovers.
 
 | Event | Status and comment |

@@ -27,10 +27,11 @@ After every step of `run-ticket`, check where you are against this table. A matc
 | 19 | Rebase: both sides edited the same entry, row, or paragraph of a `.md` file (rebase aborted) | Paste both versions. Which holds? | On surprise |
 | 20 | Rebase: conflict in code, tests, or config (rebase aborted) | Paste conflicting hunks. Which resolution? | On surprise |
 | 21 | Merge run: verification is red after rebase | Paste failing tests and whether each side alone was green. How to fix? | On surprise |
-| 22 | Clean verification fails at feature closure (or configured push point) | Paste tail of output. Nothing pushed. How to fix? | On surprise |
+| 22 | Clean verification fails at wave or feature completion | Paste tail of output. Nothing pushed. How to fix? | On surprise |
 | 23 | Push refused | Paste command and error. Human pushes. | On surprise |
 | 24 | Merge run failed a precondition, or Git/WSL/test runner failed unexpectedly | Paste command output. | On surprise |
 | 25 | Behavior ticket discovers unplanned structural work needed before implementing the behavior | Stop immediately. Record the blocked entry/dependency, evidence, loop step, and working-tree state. Keep `claimed` and wait for the human to replan. | Mandatory |
+| 26 | Testing-only / follow-up property-test wave uncovers a bug in existing production code | Stop immediately. Record the minimal failing seed/repro and affected production seam. Do not patch production code in the testing wave; keep `claimed` so a separate `fix(...)` PR lands first. | Mandatory |
 
 ## How to ask
 

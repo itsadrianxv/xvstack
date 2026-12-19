@@ -6,6 +6,7 @@ All specs, maps, and tickets live as local UTF-8 Markdown files under `.scratch/
 
 - `.scratch/<feature-slug>/map.md`: multi-session planning index created by `$wayfinder` when needed.
 - `.scratch/<feature-slug>/spec.md`: confirmed observable behavior, `**Base branch:**` (PR target branch, e.g. `main` or stacked `feat/<parent>`), optional `**Design repo baseline:**`, acceptance criteria, and optional `## Watch list`.
+- `.scratch/<feature-slug>/waves.md`: optional PR-wave manifest (`Mode` + ordered wave table) for multi-PR or `sub-pr` features. When absent, the feature defaults to a single `sequential` wave (`Wave: 1`).
 - `.scratch/<feature-slug>/issues/<NN>-<slug>.md`: one file per ticket, shared numbering across all types starting at `01`.
 
 ## Ticket fields
@@ -14,13 +15,57 @@ All specs, maps, and tickets live as local UTF-8 Markdown files under `.scratch/
 | --- | --- |
 | `**Type:**` | `implementation`, `research`, `prototype`, `grilling`, or `task`. Missing defaults to `implementation`. |
 | `**Loop:**` | `structure` or `behavior` (implementation tickets only). |
+| `**Wave:**` | Positive integer PR wave (`1`, `2`, ...) on `implementation` tickets when `waves.md` is present. Omit (defaults to `1`) for single-PR features. |
 | `**Blocked by:**` | Clean blocking ticket tokens in this feature (`NN-slug`, across any types), or `None`. Every blocker must be `resolved` before claiming. Put rationale/external notes in `**Blocker notes:**`, never inside `**Blocked by:**`. |
 | `**Design sources:**` | Design document paths and sections (or map destination and linked evidence). |
 | `**Status:**` | `ready-for-agent` (open), `claimed` (active), `waiting-human` (paused on an offline human-only checkpoint such as SIM/E2E — releases dispatcher worker slot), `blocked-external` (paused on an external prerequisite), `resolved` (done), or user-retired (`closed` / `wontfix`). |
 
+## PR waves
+
+A single `.scratch/<feature-slug>/` epic may ship across multiple focused PRs instead of one monolithic PR. Runtime wave state is recorded explicitly in `waves.md` because squash-and-merge PRs do not preserve ticket commit ancestry on the base branch.
+
+### `waves.md` format
+
+```markdown
+# PR Waves: <feature-slug>
+
+**Mode:** sequential | sub-pr
+
+| Wave | Title | Status | PR |
+| --- | --- | --- | --- |
+| 1 | refactor(core): extract steppable seams | open | - |
+| 2 | feat(core): enforce ready gate and bounded drain | open | - |
+```
+
+- `**Mode:**` is either `sequential` (default) or `sub-pr`.
+- `Status` is `open` or `merged`; `PR` is `-` until `_merge-sync.ps1` records `#<number>`.
+- `_lint-tickets.ps1` rejects invalid modes, duplicate wave numbers, open `implementation` tickets pointing at missing or already-`merged` waves, and backward cross-wave dependencies (a Wave *k* implementation ticket `Blocked by` a Wave *m* implementation ticket with `m > k`).
+
+### Mode A (`sequential`, default)
+
+Use when each wave leaves the primary branch strictly valid and safe on its own:
+
+1. Active wave branch is `feat/<feature>` (`.worktrees/feat/<feature>`, cut from the primary branch).
+2. `dispatch-next.ps1` wave-gates `implementation` tickets to the earliest `open` wave (`research`, `grilling`, `prototype`, and `task` tickets stay unblocked across wave pauses).
+3. When all `implementation` tickets in Wave *N* are `resolved`, the finishing `$run-ticket` session (or the dispatcher via a `wave-N-pr` thread if no draft PR exists yet) runs `features/<feature> clean`, pushes `feat/<feature>`, and opens a **draft PR** into the base branch automatically — without waiting for human confirmation — while the dispatcher pauses Wave *N+1*.
+4. After human review and squash-merge of the Wave *N* PR, run:
+   `pwsh -NoProfile -File scripts/_merge-sync.ps1 -Feature <feature> -Wave <N> -PullRequest <number>`
+5. `_merge-sync.ps1` fast-forwards the primary branch, skips redundant `main clean` on unchanged intermediate waves (override with `-ForceMainVerify`; always runs `main clean` on the final wave or if the base moved concurrently), cleans up `feat/<feature>`, marks Wave *N* `merged` in `waves.md`, and automatically recreates `.worktrees/feat/<feature>` from updated primary if another `open` wave remains.
+
+### Mode B (`sub-pr`)
+
+Use only when partial merges to the primary branch do not make sense (an indivisible new pipeline or breaking cutover):
+
+1. Keep one long-lived `feat/<feature>` branch (`.worktrees/feat/<feature>`, cut from primary; push once to `origin` before opening Wave 1's sub-PR).
+2. Waves execute sequentially on `feat/<feature>-w<N>` (`.worktrees/feat/<feature>-w<N>`, cut from `feat/<feature>`). `_merge-ticket.ps1` and `$run-ticket` target `feat/<feature>-w<N>` automatically from `waves.md` + `**Wave:**`.
+3. When Wave *N* completes: run `features/<feature>-w<N> clean`, push `feat/<feature>-w<N>`, open and squash-merge a sub-PR `feat/<feature>-w<N>` → `feat/<feature>`, then run:
+   `pwsh -NoProfile -File scripts/_merge-sync.ps1 -Feature <feature> -Wave <N> -PullRequest <number>`
+   This fast-forwards `.worktrees/feat/<feature>`, cleans up `feat/<feature>-w<N>`, marks Wave *N* `merged`, and creates `.worktrees/feat/<feature>-w<N+1>` from `feat/<feature>` if open waves remain.
+4. Once all waves are `merged` into `feat/<feature>`, run `features/<feature> clean`, open and squash-merge the final PR `feat/<feature>` → primary, and finish with `scripts/_merge-sync.ps1 -Feature <feature> -PullRequest <finalNumber>` (without `-Wave`).
+
 ## Locking and atomic writes
 
-Prefer `scripts/_ticket.ps1` (`claim`, `comment`, `tick-ac`, `ready`, `stop`, `wait-human`, `resolve`, `abandon`) for standard ticket updates. For custom concurrent reads/writes of tickets and `map.md` / `spec.md`, write a temporary `.ps1` file and invoke `scripts/_with-lock.ps1 -Lock tracker -File <temp.ps1>` (never pipe here-strings or nest multi-line quotes in `-CommandLine`). Re-read inside the lock, allocate next numbers without reusing old ones, write UTF-8 (no BOM) via temp file + atomic replace, and preserve existing comments and claims.
+Prefer `scripts/_ticket.ps1` (`claim`, `comment`, `tick-ac`, `ready`, `stop`, `wait-human`, `resolve`, `set-status`, `abandon`, `publish`, `rewire`; supports `-Message`, `-MessageFile`, or `-Stdin` piping) for standard ticket operations under `.scratch/.locks/tracker.lock` (UTF-8 no-BOM, LF, replaced atomically via `[IO.File]::Move($tmp, $dst, $true)`). For custom multi-file tracker edits, pipe a script into `scripts/_with-lock.ps1 -Lock tracker -Stdin` (or `-File <temp.ps1>`) — never nest multi-line quotes in `-CommandLine` and never use `[IO.File]::Replace($tmp, $dst, $null)`.
 
 **No tombstones**: when correcting a spec, map, or ticket, update the text directly or append a dated comment under `## Comments`; never leave tombstone phrases ("stop point lifted") or strikethrough leftovers.
 

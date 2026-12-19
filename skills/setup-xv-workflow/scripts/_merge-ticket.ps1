@@ -16,14 +16,20 @@ $env:WSL_UTF8 = '1'
 $distro = '__DISTRO__'
 
 . "$PSScriptRoot/_worktree.ps1"
+$wavesHelper = Join-Path $PSScriptRoot '_waves.ps1'
+if ([System.IO.File]::Exists($wavesHelper)) {
+    . $wavesHelper
+}
 $locker = Join-Path $PSScriptRoot '_with-lock.ps1'
+$featureRoot = Join-Path $repo ".scratch/$Feature"
 $featureBranch = "feat/$Feature"
 $ticketBranch = "$Feature/$Ticket"
 $featureTree = Join-Path $repo ".worktrees/$featureBranch"
 $ticketTree = Join-Path $repo ".worktrees/$ticketBranch"
-$issues = Join-Path $repo ".scratch/$Feature/issues"
+$issues = Join-Path $featureRoot 'issues'
 $ticketFile = Join-Path $issues "$Ticket.md"
 $statusPattern = '(?m)^(?:\*\*Status:\*\*|Status:)[ \t]+([a-z-]+)[ \t]*\r?$'
+$wavePattern = '(?m)^(?:\*\*Wave:\*\*|Wave:)[ \t]+([^\r\n]+)'
 
 class MergeExitException : System.Exception {
     [int]$Code
@@ -124,6 +130,46 @@ function Invoke-TicketCleanup {
 try {
     if (-not (Test-Path -LiteralPath $ticketFile -PathType Leaf)) {
         Fail 24 "Ticket file not found: $ticketFile"
+    }
+
+    $wavesInfo = if (Get-Command Read-WavesFile -ErrorAction SilentlyContinue) {
+        Read-WavesFile -FeatureRoot $featureRoot
+    }
+    else {
+        [pscustomobject]@{ Exists = $false; Path = ''; Mode = 'sequential'; Waves = @(); ByNumber = @{}; Errors = @() }
+    }
+    if ($wavesInfo.Exists) {
+        if ($wavesInfo.Errors.Count -gt 0) {
+            Fail 24 ("Invalid waves.md: " + ($wavesInfo.Errors -join '; '))
+        }
+        $initialText = [IO.File]::ReadAllText($ticketFile)
+        $initialStatus = Read-Status $initialText
+        $waveMatch = [regex]::Match($initialText, $wavePattern)
+        $wave1OpenSequential = $wavesInfo.Mode -eq 'sequential' -and $wavesInfo.ByNumber.ContainsKey(1) -and $wavesInfo.ByNumber[1].status -eq 'open'
+        if ($waveMatch.Success -and $waveMatch.Groups[1].Value.Trim() -match '^[1-9]\d*$') {
+            $ticketWave = [int]$waveMatch.Groups[1].Value.Trim()
+        }
+        elseif (-not $waveMatch.Success -and $wave1OpenSequential -and $initialStatus -in @('claimed', 'resolved')) {
+            $ticketWave = 1
+            Write-Host 'Ticket omits **Wave:**; defaulting to active sequential Wave 1.'
+        }
+        else {
+            Fail 24 'Ticket is missing a valid positive integer **Wave:** header (required when waves.md is present)'
+        }
+        if (-not $wavesInfo.ByNumber.ContainsKey($ticketWave)) {
+            Fail 24 "Ticket Wave $ticketWave is not declared in waves.md"
+        }
+        if ($initialStatus -ne 'resolved') {
+            $activeWave = @($wavesInfo.Waves | Where-Object { $_.status -eq 'open' }) | Select-Object -First 1
+            if ($null -eq $activeWave) {
+                Fail 24 "All waves in waves.md are already merged; cannot integrate Wave $ticketWave"
+            }
+            if ($ticketWave -ne [int]$activeWave.number) {
+                Fail 24 "Ticket belongs to Wave $ticketWave, but active open wave is Wave $($activeWave.number)"
+            }
+        }
+        $featureBranch = Get-WaveIntegrationBranch -Feature $Feature -Mode $wavesInfo.Mode -Wave $ticketWave
+        $featureTree = Join-Path $repo ".worktrees/$featureBranch"
     }
 
     & $locker -Lock verification -WaitMinutes $WaitMinutes -Action {

@@ -78,16 +78,18 @@ If either file already exists, summarize the proposed diff and confirm before ov
 
 ## Section 5: Scripts
 
-Copy scripts from `scripts/` into `<repo>\scripts\` (eight with a remote, seven without — skip `_merge-sync.ps1` when remote is `none`):
+Copy scripts from `scripts/` into `<repo>\scripts\` (ten with a remote, nine without — skip `_merge-sync.ps1` when remote is `none`):
 
-- `_with-lock.ps1` (machine-wide verification lock + per-repo tracker lock)
+- `_with-lock.ps1` (machine-wide verification lock + per-repo tracker lock; supports `-Stdin`)
 - `_worktree.ps1`
-- `_verify-worktree.sh` (ensure **LF** line endings! Supports `incremental`, `clean`, `cleanup`, and `run -- <cmd>`)
-- `_ticket.ps1` (atomic locked ticket CLI for claim/comment/tick-ac/ready/stop/wait-human/resolve/abandon)
-- `_merge-ticket.ps1` (enforces zero unchecked AC boxes before verification/merge)
+- `_waves.ps1` (shared PR-wave manifest parser and atomic updater)
+- `_verify-worktree.sh` (ensure **LF** line endings! Supports `incremental`, `clean`, `hygiene`, `run`/`sync-exec`, `exec`, `sync-exec-b64`, `exec-b64`, and `cleanup`)
+- `_wsl-run.ps1` (Base64 + `-Stdin` targeted WSL command wrapper avoiding PowerShell quote/CRLF issues)
+- `_ticket.ps1` (atomic locked ticket CLI for `claim`/`comment`/`tick-ac`/`ready`/`stop`/`wait-human`/`resolve`/`set-status`/`abandon`/`publish`/`rewire`)
+- `_merge-ticket.ps1` (resolves wave integration branch and enforces zero unchecked AC boxes before verification/merge)
 - `_merge-branch.ps1` (locked rebase + WSL verify + ff-only merge for ad-hoc non-ticket branches)
-- `_merge-sync.ps1` (remote only)
-- `_lint-tickets.ps1` (ticket lint run by `to-tickets` after publishing and by the dispatcher on warnings)
+- `_merge-sync.ps1` (remote only; supports single-PR features, `sequential` waves, and `sub-pr` waves)
+- `_lint-tickets.ps1` (ticket & `waves.md` lint run by `to-tickets` / `_ticket.ps1 publish` and by the dispatcher on warnings)
 
 Replace every `__TOKEN__` (`__PROJECT__`, `__DISTRO__`, `__WSL_CLONE__`). Verify:
 - No `__` placeholders remain in installed scripts.
@@ -121,7 +123,7 @@ Only if the user answered **yes** in Section 1: check if the WSL clone exists; i
 
 Report a checklist confirming:
 
-1. Scripts installed (`6` with remote, `5` without), zero `__` tokens, LF endings on `.sh` files, lock dry-run exited 0.
+1. Scripts installed (`10` with remote, `9` without), zero `__` tokens, LF endings on `.sh` files, lock dry-run exited 0.
 2. `AGENTS.md` (with all 4 model roles), `HINTS.md` (human-only), `docs/agents/issue-tracker.md`, and `docs/agents/domain.md` written.
 3. `.git/info/exclude` updated without clobbering tracked repo files.
 4. `.agents/skills/` populated cleanly from `<xvstack>/skills/`.

@@ -22,31 +22,32 @@ Read [stop points](reference/stop-points.md) now, and check against its table af
 - **New-behavior test**: specifies what the system should do after the change. Fails the moment it is written.
 - **Watch list**: existing behaviors this feature might unintentionally change. Each row pairs a public entry with its characterization test.
 - **Behavior ticket** (`Loop: behavior`): introduces or changes observable behavior. **Structure ticket** (`Loop: structure`): moves code, breaks dependencies, or establishes characterization/watch-list tests without changing behavior.
-- **Integration branch**: `feat/<feature-slug>`, checked out at `.worktrees/feat/<feature-slug>`.
-- **Ticket branch**: `<feature-slug>/<NN>-<slug>`, cut from `feat/<feature-slug>`, checked out at `.worktrees/<feature-slug>/<NN>-<slug>`, never pushed.
+- **Integration branch (`<integration-branch>`)**: `feat/<feature-slug>` (checked out at `.worktrees/feat/<feature-slug>`) for single-PR and `sequential` wave features; `feat/<feature-slug>-w<N>` (checked out at `.worktrees/feat/<feature-slug>-w<N>`) for Wave `N` of a `sub-pr` feature (defined in `.scratch/<feature-slug>/waves.md`).
+- **Ticket branch**: `<feature-slug>/<NN>-<slug>`, cut from `<integration-branch>`, checked out at `.worktrees/<feature-slug>/<NN>-<slug>`, never pushed.
 - **Big run**: full verification, clean verification, or ticket integration. Runs in WSL under the machine-wide verification lock (`scripts/_with-lock.ps1`). Targeted single-test runs do not hold the verification lock.
 - **Green**: the repository's verification entry passes with exit code 0 (honoring only a documented exemption list in `AGENTS.md` or an explicit ticket-local test exception).
 
 ## Session start
 
-1. **Orient from the main working tree.** Run `git worktree list --porcelain`; the first worktree is the Windows main working tree. Read its `AGENTS.md` (plus every authoritative doc it cites, such as `CLAUDE.md`, the repo's glossary from `docs/agents/domain.md` — e.g. `GLOSSARY.md` or `CONTEXT.md` — `docs/adr/`, and the tracker doc cited by `AGENTS.md`), the feature's `spec.md`, `map.md` (if present), and the assigned ticket.
-   - If invoked with only `<feature-slug>` and no specific ticket path, pick the lowest-numbered eligible `implementation` ticket (`Status: ready-for-agent`, all blockers `resolved`). If none is eligible, list unresolved tickets and their blockers, then end.
+1. **Orient from the main working tree.** Run `git worktree list --porcelain`; the first worktree is the Windows main working tree. Read its `AGENTS.md` (plus every authoritative doc it cites, such as `CLAUDE.md`, the repo's glossary from `docs/agents/domain.md` — e.g. `GLOSSARY.md` or `CONTEXT.md` — `docs/adr/`, and the tracker doc cited by `AGENTS.md`), the feature's `spec.md`, `map.md` (if present), `waves.md` (if present), and the assigned ticket.
+   - If invoked with only `<feature-slug>` and no specific ticket path, pick the lowest-numbered eligible `implementation` ticket (`Status: ready-for-agent`, all blockers `resolved`, and in the earliest `open` wave when `waves.md` is present). If none is eligible, list unresolved tickets and their blockers, then end.
    - Read completed prerequisites and earlier resolved implementation tickets' `ready to merge` and `done` comments to learn what modules, fixtures, and conventions they left behind.
 
-   Done when you can state the ticket's scope, loop type, blockers, design sources, and reusable context from earlier tickets.
+   Done when you can state the ticket's scope, loop type, wave & `<integration-branch>`, blockers, design sources, and reusable context from earlier tickets.
 
-2. **Check the integration worktree.** Locate `.worktrees/feat/<feature-slug>` under the main working tree. Verify it exists, sits on `feat/<feature-slug>`, and `git -C <it> status --short` is empty. Otherwise stop (stop point 17).
+2. **Check the integration worktree.** Resolve `<integration-branch>` (`feat/<feature-slug>` by default; `feat/<feature-slug>-w<N>` when `waves.md` has `Mode: sub-pr` and the ticket has `**Wave:** N`) and locate `.worktrees/<integration-branch>` under the main working tree. Verify it exists, sits on `<integration-branch>`, and `git -C <it> status --short` is empty. Otherwise stop (stop point 17).
 
 3. **Check design sources.** Read the ticket's `**Design sources:**` line (missing is stop point 15). When `spec.md` records a design-source baseline commit, inspect commits and uncommitted diffs since that commit. If a change alters the behavior this ticket builds, stop (stop point 15). Note unrelated changes in the ticket comments once claimed.
 
-4. **Claim under the tracker lock.** Run `pwsh -NoProfile -File <repo>\scripts\_ticket.ps1 -Feature <feature-slug> -Ticket <NN>-<slug> -Action claim` (or acquire `tracker.lock` via `scripts/_with-lock.ps1 -Lock tracker -File <temp.ps1>` if `_ticket.ps1` is absent). Re-read the ticket and its blockers:
-   - If already `claimed` by another session, leave it untouched, state that in one line, and end.
+4. **Claim under the tracker lock.** Run `pwsh -NoProfile -File <repo>\scripts\_ticket.ps1 -Feature <feature-slug> -Ticket <NN>-<slug> -Action claim -Branch <feature-slug>/<NN>-<slug> -Worktree <repo>\.worktrees\<feature-slug>\<NN>-<slug>` (`reference/tracker.md`):
+   - Exit `10` (already `claimed` by another session): leave it untouched, state that in one line, and end.
    - If resuming your own `claimed` ticket, keep the claim, branch, and worktree; read the last stopped comment and run tests for changed files before continuing.
-   - Otherwise verify `Status: ready-for-agent` and all blockers `resolved`, set `**Status:** claimed`, append the claim comment (`reference/tracker.md`), and atomically save.
+   - Exit `11`/`12` (not `ready-for-agent` or unresolved blocker): state that in one line and end.
+   - Exit `0`: status is now `claimed` with the claim comment appended atomically.
 
    Done when this session exclusively holds the ticket's `claimed` status.
 
-5. **Prepare the ticket worktree.** Create `.worktrees/<feature-slug>/<NN>-<slug>` on branch `<feature-slug>/<NN>-<slug>` from `feat/<feature-slug>` as [commands](reference/commands.md) describes (resumed tickets keep theirs). All source edits and Git operations target this absolute worktree path; never edit code in the main working tree.
+5. **Prepare the ticket worktree.** Create `.worktrees/<feature-slug>/<NN>-<slug>` on branch `<feature-slug>/<NN>-<slug>` from `<integration-branch>` as [commands](reference/commands.md) describes (resumed tickets keep theirs). All source edits and Git operations target this absolute worktree path; never edit code in the main working tree.
 
    If this ticket establishes a watch-list baseline, run the existing full suite under the verification lock, build the watch list through public entries, and stop for human confirmation (stop points 1 and 6) before writing `## Watch list` into `spec.md`.
 
@@ -82,6 +83,8 @@ One commit holds the behavior change. Any post-green refactoring is its own sepa
 
 If you discover **unplanned structural work** required before this behavior can be implemented (no public entry reaches the target, tightly coupled dependency blocks testing, or the smallest change forces wide edits), **stop immediately at stop point 25**. Record the obstacle, evidence, loop step, and working-tree state; keep the claim and wait for the human. Do not expand scope silently.
 
+If this ticket belongs to a **testing-only / follow-up property-test wave** and a test uncovers a real bug in existing production code, **stop immediately at stop point 26**. Record the minimal failing seed/repro and affected seam; do not patch production code inside a testing-only PR wave—keep the claim so a separate `fix(...)` PR can land first.
+
 1. **Red.** Write the failing new-behavior test through a public entry (following the Testing rules below) and run it.
 
    Done when it fails specifically because this behavior does not exist yet (otherwise after one adjustment, stop point 9).
@@ -102,7 +105,7 @@ If you discover **unplanned structural work** required before this behavior can 
 
 6. **Review.** Run the `code-review` skill in parallel fresh-context sub-agents (Standards + Spec, plus the trigger-activated 3rd **Adversarial** axis when `docs/agents/testing-policy.md` exists and the diff hits its Trigger scope):
    - Use the **code-review model and reasoning effort** configured in `AGENTS.md` (or inherit if unset).
-   - Each axis receives this ticket's commit log and diff since its base on `feat/<feature-slug>`. Instruct reviewers to run read-only `git -C <repo> diff <base-sha>..<head-sha>` / `log` / `show` from the **main working tree** (all worktrees share `.git/objects`, avoiding transient Windows worktree lock/permission errors).
+   - Each axis receives this ticket's commit log and diff since its base on `<integration-branch>`. Instruct reviewers to run read-only `git -C <repo> diff <base-sha>..<head-sha>` / `log` / `show` from the **main working tree** (all worktrees share `.git/objects`, avoiding transient Windows worktree lock/permission errors).
    - Each axis receives only its own materials (Standards: repo coding standards + Fowler smell baseline; Spec: ticket + `spec.md`; Adversarial when triggered: `docs/agents/testing-policy.md` + ticket + `spec.md` invariants/faults).
    - Fix any hard standard violation or concrete Adversarial bug / missing `INV-*`/`F-*` check in its own commit, with full verification green under the lock.
    - Stop for any finding about design/spec ambiguity or an unspecified invariant trade-off (stop point 16).
@@ -115,13 +118,13 @@ If you discover **unplanned structural work** required before this behavior can 
 
 ## Merge
 
-1. **Rebase outside the lock.** Rebase the ticket branch onto the tip of `feat/<feature-slug>`:
+1. **Rebase outside the lock.** Rebase the ticket branch onto the tip of `<integration-branch>`:
    - Documentation (`.md`) conflict: keep both sides unless both sides edited the same entry, row, or paragraph (abort and stop at stop point 19).
    - Code, test, or config conflict: abort rebase and stop (stop point 20).
 
-   Done when the ticket branch replays cleanly on `feat/<feature-slug>`.
+   Done when the ticket branch replays cleanly on `<integration-branch>`.
 
-2. **Merge run.** Run `pwsh -NoProfile -File <repo>\scripts\_merge-ticket.ps1 -Feature <feature-slug> -Ticket <NN>-<slug>` from the Windows main working tree. Under the machine-wide verification lock it rebases if needed, runs full verification in WSL on the exact candidate commit, checks the ticket under `tracker.lock`, fast-forwards `feat/<feature-slug>`, marks the ticket `resolved`, and removes the clean ticket worktree, merged local branch, and WSL mirror.
+2. **Merge run.** Run `pwsh -NoProfile -File <repo>\scripts\_merge-ticket.ps1 -Feature <feature-slug> -Ticket <NN>-<slug>` from the Windows main working tree. Under the machine-wide verification lock it resolves `<integration-branch>` from `waves.md`, rebases if needed, runs full verification in WSL on the exact candidate commit, checks the ticket under `tracker.lock`, fast-forwards `<integration-branch>`, marks the ticket `resolved`, and removes the clean ticket worktree, merged local branch, and WSL mirror.
    - Exit 124 (or 18): lock timeout -> stop point 18.
    - Rebase conflict -> stop point 20.
    - Verification red -> stop point 21 (if a test passes when run alone, note the flake in comments and retry once).
@@ -129,7 +132,9 @@ If you discover **unplanned structural work** required before this behavior can 
 
 3. **Verify cleanup.** Confirm `_merge-ticket.ps1` reported cleanup success; only if it emitted a `CLEANUP WARNING` (or was invoked with `-KeepWorktree`) should you run the manual fallback commands in [commands](reference/commands.md). Keep all three (worktree, branch, WSL mirror) if the session stopped or was interrupted.
 
-4. **Feature PR rule.** By default, draft PR creation and clean feature verification wait until the human confirms feature closure (see `commands.md`). Only push or open a draft PR inside a ticket session if `AGENTS.md` explicitly overrides this rule (for example, pushing after the first and last merge).
+4. **Wave / feature completion.** Check `.scratch/<feature-slug>/issues/*.md` (and `waves.md`, if present):
+   - **Active wave complete** (when `waves.md` is present: every `implementation` ticket in the active wave is `resolved`/`closed`/`wontfix` with at least one `resolved`; when `waves.md` is absent: every ticket in the feature is terminal with at least one `implementation` ticket `resolved`): proceed immediately — without waiting for human confirmation — to run clean verification under the verification lock, push `<integration-branch>`, and open (or reuse) the **draft PR** using the `pr` skill template (see [commands](reference/commands.md); honor `**Base branch:**` in `spec.md` for non-`sub-pr` targets). Never mark the draft PR ready for review or merge it without explicit human consent.
+   - **Wave still open**: skip clean verification and PR creation (unless `AGENTS.md` explicitly overrides this rule); proceed to the report below.
 
 ## Testing and test doubles
 
@@ -152,13 +157,14 @@ Output the report directly as rendered Markdown (**never wrap the report in a co
 
 <One or two sentences summarizing what changed.>
 
-- **Merged:** `feat/<feature-slug>` at `<integrated SHA>` (commits: `<short hashes>`)
+- **Merged:** `<integration-branch>` at `<integrated SHA>` (commits: `<short hashes>`)
 - **Review:** <findings fixed, or "Clean">
 - **Watch-list rewritten:** <names> *(omit bullet if none)*
 - **Left for later tickets:** <modules, fixtures, conventions> *(omit bullet if none)*
+- **Wave / Feature PR:** <draft PR URL> (clean verification green; ready for human review/merge, then run `pwsh -NoProfile -File scripts/_merge-sync.ps1 -Feature <feature-slug> [-Wave <N>] -PullRequest <number>`) *(include when this ticket completed the wave or feature)*
 
 **Still on the frontier:**
-- <eligible ticket titles, one per bullet; or "None">
+- <eligible ticket titles, one per bullet; or "None" — if this ticket completed the wave, note any next-wave tickets awaiting merge/sync of the draft PR above>
 ```
 
 If this ticket answered or narrowed an open question in `.scratch/<feature-slug>/map.md`, append a short **Open question update** section naming the question, the evidence, suggested map/spec wording, and invite the human to run a planning session.

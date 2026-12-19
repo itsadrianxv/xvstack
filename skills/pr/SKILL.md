@@ -32,6 +32,16 @@ Use this template for writing the PR body:
 <optional: potential ramifications of merge>
 ```
 
+## Self-contained
+
+Write the PR body so a reviewer reading only this PR and its diff gets the full picture without opening another file or document.
+
+- **Inline the meaning in plain domain terms.** State the concrete behavior, invariant, or bug directly instead of citing an external name or code.
+- **No pointers to other documentation.** Do not defer explanations with "see `<doc>`", links to design docs, or references to other repo/external docs.
+- **No internal tracking or local-only identifiers.** Never include wave labels, feature slugs, ticket numbers, spec/plan paths (e.g. `.scratch/`), or internal catalog codes such as invariant, finding, or ADR IDs (e.g. `Wave 2 of feature-hardening (INV-25, F-23)`). Reviewers do not have those files and cannot decode those IDs.
+
+**Test before posting:** read the body as someone who only sees GitHub. If any phrase requires looking up another file, ticket, or doc to make sense, replace it with the actual fact it stands for.
+
 ## Sections
 
 Skip all preambles and keep prose brief. Use the user's domain language from the repo glossary (`docs/agents/domain.md`, e.g. `GLOSSARY.md` or `CONTEXT.md`).

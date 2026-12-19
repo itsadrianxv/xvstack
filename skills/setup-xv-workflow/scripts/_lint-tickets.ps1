@@ -16,8 +16,13 @@ param(
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
-$issuesRoot = Join-Path $MainWorktree (Join-Path '.scratch' (Join-Path $Feature 'issues'))
+$featureRoot = Join-Path $MainWorktree (Join-Path '.scratch' $Feature)
+$issuesRoot = Join-Path $featureRoot 'issues'
 $lockPath = Join-Path $MainWorktree '.scratch/.locks/tracker.lock'
+$wavesHelper = Join-Path $PSScriptRoot '_waves.ps1'
+if ([System.IO.File]::Exists($wavesHelper)) {
+    . $wavesHelper
+}
 
 if (-not (Test-Path -LiteralPath $issuesRoot -PathType Container)) {
     throw "Ticket directory does not exist: $issuesRoot"
@@ -95,6 +100,26 @@ $warnings = [System.Collections.Generic.List[object]]::new()
 try {
     $lock = Acquire-TrackerLock
 
+    $wavesInfo = if (Get-Command Read-WavesFile -ErrorAction SilentlyContinue) {
+        Read-WavesFile -FeatureRoot $featureRoot
+    }
+    else {
+        [pscustomobject]@{ Exists = $false; Path = ''; Mode = 'sequential'; Waves = @(); ByNumber = @{}; Errors = @() }
+    }
+    foreach ($wErr in $wavesInfo.Errors) {
+        Add-Finding $errors 'ERROR' 'waves.md' $wErr
+    }
+    $wave1OpenSequential = $wavesInfo.Exists -and $wavesInfo.Mode -eq 'sequential' -and $wavesInfo.ByNumber.ContainsKey(1) -and $wavesInfo.ByNumber[1].status -eq 'open'
+    if ($wavesInfo.Exists) {
+        $seenOpen = $false
+        foreach ($wRow in $wavesInfo.Waves) {
+            if ($wRow.status -eq 'open') { $seenOpen = $true }
+            elseif ($wRow.status -eq 'merged' -and $seenOpen) {
+                Add-Finding $warnings 'WARN' 'waves.md' ("wave {0} is 'merged' after an earlier 'open' wave" -f $wRow.number)
+            }
+        }
+    }
+
     $tickets = [hashtable]::new()
     $order = [System.Collections.Generic.List[object]]::new()
 
@@ -121,6 +146,8 @@ try {
         $type = (Get-HeaderValue -Header $header -Name 'Type').ToLowerInvariant()
         if ([string]::IsNullOrWhiteSpace($type)) { $type = 'implementation' }
         $blockedBy = Get-HeaderValue -Header $header -Name 'Blocked by'
+        $waveRaw = Get-HeaderValue -Header $header -Name 'Wave'
+        $waveNum = $null
 
         $ticket = [pscustomobject]@{
             Number        = $number
@@ -128,6 +155,7 @@ try {
             Status        = $status
             Type          = $type
             HeadingNumber = $headingNumber
+            Wave          = $null
             Blockers      = [System.Collections.Generic.List[int]]::new()
             PendingEdges  = [System.Collections.Generic.List[int]]::new()
         }
@@ -136,6 +164,39 @@ try {
 
         $isTerminal = $ticket.Status -in $terminalStatuses
         if ($isTerminal) { $findings = $warnings; $tag = 'WARN' } else { $findings = $errors; $tag = 'ERROR' }
+
+        if (-not [string]::IsNullOrWhiteSpace($waveRaw)) {
+            if ($waveRaw -match '^[1-9]\d*$') {
+                $waveNum = [int]$waveRaw
+                $ticket.Wave = $waveNum
+                if ($ticket.Type -ne 'implementation') {
+                    Add-Finding $warnings 'WARN' $ticket.File ("non-implementation ticket declares Wave '{0}' (wave gating applies to implementation tickets only)" -f $waveNum)
+                }
+                if ($wavesInfo.Exists) {
+                    if (-not $wavesInfo.ByNumber.ContainsKey($waveNum)) {
+                        Add-Finding $findings $tag $ticket.File ("Wave {0} is not declared in waves.md" -f $waveNum)
+                    }
+                    elseif (-not $isTerminal -and $ticket.Type -eq 'implementation' -and $wavesInfo.ByNumber[$waveNum].status -eq 'merged') {
+                        Add-Finding $errors 'ERROR' $ticket.File ("open implementation ticket belongs to already-merged Wave {0}" -f $waveNum)
+                    }
+                }
+                elseif ($waveNum -gt 1) {
+                    Add-Finding $findings $tag $ticket.File ("Wave {0} > 1 requires .scratch/{1}/waves.md" -f $waveNum, $Feature)
+                }
+            }
+            else {
+                Add-Finding $findings $tag $ticket.File ("malformed Wave '{0}' (expected a positive integer)" -f $waveRaw)
+            }
+        }
+        elseif ($wavesInfo.Exists -and -not $isTerminal -and $ticket.Type -eq 'implementation') {
+            if ($ticket.Status -eq 'claimed' -and $wave1OpenSequential) {
+                $ticket.Wave = 1
+                Add-Finding $warnings 'WARN' $ticket.File 'claimed implementation ticket omits **Wave:** (defaulting to active sequential Wave 1)'
+            }
+            else {
+                Add-Finding $errors 'ERROR' $ticket.File 'missing **Wave:** header (required for open implementation tickets when waves.md is present)'
+            }
+        }
 
         if ([string]::IsNullOrWhiteSpace($ticket.Status)) {
             Add-Finding $warnings 'WARN' $ticket.File 'missing or empty **Status:** header'
@@ -194,7 +255,7 @@ try {
         }
     }
 
-    # Pass 2b: cycle detection over the complete dependency graph.
+    # Pass 2b: cycle detection and cross-wave dependency direction check over the complete graph.
     foreach ($ticket in $order) {
         if ($ticket.Blockers.Count -eq 0) { continue }
         $isTerminal = $ticket.Status -in $terminalStatuses
@@ -204,6 +265,16 @@ try {
             if (Test-PathToTicket -From $blocker -Target $ticket.Number -Seen @{} -ByNumber $tickets) {
                 Add-Finding $findings $tag $ticket.File ("blocker {0} depends on this ticket (cycle)" -f $blocker)
                 break
+            }
+        }
+
+        if ($ticket.Type -eq 'implementation' -and $null -ne $ticket.Wave) {
+            foreach ($blocker in $ticket.Blockers) {
+                if (-not $tickets.ContainsKey($blocker)) { continue }
+                $bt = $tickets[$blocker]
+                if ($bt.Type -eq 'implementation' -and $null -ne $bt.Wave -and $bt.Wave -gt $ticket.Wave) {
+                    Add-Finding $findings $tag $ticket.File ("Wave {0} ticket is blocked by later Wave {1} ticket {2}" -f $ticket.Wave, $bt.Wave, $bt.File)
+                }
             }
         }
     }

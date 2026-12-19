@@ -23,41 +23,55 @@ Run these three steps in order:
    Parse the single JSON object printed to stdout.
 
 3. **Act on the plan and report.**
-   - **If `allDone` is `true`**: call `list_scheduled_tasks`, find `Ticket relay: <feature-slug>`, call `delete_scheduled_task`, and report that all published tickets for `<feature-slug>` are resolved or retired (plus remind the human to confirm feature closure when ready for clean verification and PR). End here.
-   - **If any `blocked[].edgeErrors` or `warnings` are non-empty**: run `pwsh -NoProfile -File '<main-worktree>\scripts\_lint-tickets.ps1' -Feature '<feature-slug>'` and include its diagnostics in your report so malformed headers or blocker edges are fixed immediately.
+   - **If any `blocked[].edgeErrors` or `warnings` are non-empty**: run `pwsh -NoProfile -File '<main-worktree>\scripts\_lint-tickets.ps1' -Feature '<feature-slug>'` and include its diagnostics in your report so malformed headers, wave rules, or blocker edges are fixed immediately.
+   - **If `waveComplete` is non-null** (check before `allDone` so the final wave also gets its draft PR):
+     - Keep the scheduled task alive when `allDone` is `false` (so the next tick resumes Wave `N+1` automatically after `_merge-sync.ps1`).
+     - If `waveComplete.activeWaveThreads` is non-empty or `waveComplete.prThread.isActive` is `true`: clean verification / draft PR creation is already running; report the active thread's verbatim `link`.
+     - Otherwise, check for an existing open PR from `<main-worktree>`: `gh pr list --head <branch> --base <targetBranch> --state open --json number,url,isDraft`.
+       - If an open PR exists: report its URL and `syncCommand` (waiting on human review/merge, not confirmation to open a PR).
+       - Else if `waveComplete.prThread` already exists (not active, e.g. stopped on verification or push error): report its verbatim `link` and status without auto-relaunching.
+       - Else: launch one top-level thread via `t3_thread_launch` (`title`: `waveComplete.prThreadTitle`, `workspaceStrategy: { "type": "root" }`, `modelSelection`: `<exec-model-selection>`, omit if `inherit`) with message:
+         ```text
+         Wave <wave> of feature <feature-slug> in <main-worktree> is complete (`<branch>` -> `<targetBranch>`, mode `<mode>`, title `<title>`). Run clean verification under the global verification lock (`pwsh -NoProfile -File <main-worktree>\scripts\_with-lock.ps1 -CommandLine "wsl.exe -d <distro> --cd '<main-worktree>' --exec bash scripts/_verify-worktree.sh <verifySlot> clean"`), push `<branch>` (if `sub-pr` Wave 1, push `feat/<feature-slug>` first so GitHub accepts the base), and open (or reuse) a **draft PR** (`--draft`) targeting `<targetBranch>` using the `pr` skill template. Never mark the PR ready or merge without explicit human consent. Report the draft PR URL and `<syncCommand>`.
+         ```
+     - Still process any non-implementation tickets in `launch` below (unless `allDone` is `true`).
+   - **If `allDone` is `true`**:
+     - If `featurePr` is non-null (single-PR feature or final `sub-pr` `feat/<feature>` → base still present), apply the same PR check as `waveComplete` above: if `featurePr.activeThreads` is empty, `featurePr.prThread` is null, and `gh pr list --head <branch> --base <targetBranch> --state open --json number,url,isDraft` returns empty, launch `featurePr.prThreadTitle` with `<exec-model-selection>` to run clean verification (`<verifySlot> clean`), push `<branch>`, and open the **draft PR** targeting `<targetBranch>` using the `pr` skill template.
+     - Call `list_scheduled_tasks`, find `Ticket relay: <feature-slug>`, call `delete_scheduled_task`, and report that all published tickets for `<feature-slug>` are resolved or retired along with the draft PR URL (or active/launched PR thread `link`) and `syncCommand`. End here.
    - **If `waitingUser` is non-empty**: optionally call `t3_pending_request(action: "list", threadId: ...)` to quote the short waiting prompt alongside each thread's verbatim `link`.
    - **If `launch` is non-empty**: call `t3_thread_launch` in parallel for every entry in `launch`, using:
      - `title`: entry's `threadTitle` (`<feature-slug> / <file>`)
      - `workspaceStrategy`: `{ "type": "root" }`
      - `modelSelection`: the selection configured above for the entry's `type` (omit if `inherit`)
-     - `message`: pick by `type` (fill `<path>`, `<main-worktree>`, `<feature-slug>`):
+     - `message`: pick by `type` (fill `<path>`, `<main-worktree>`, `<feature-slug>`, and for `implementation` fill `<integrationBranch>` and `<integrationWorktree>`):
        - `implementation`:
          ```text
          $run-ticket <path>
-         Main worktree: <main-worktree>. Recheck that this ticket is still ready-for-agent and all blockers are resolved before claiming; otherwise explain in one line and end.
+         Main worktree: <main-worktree>. Integration branch: <integrationBranch> (worktree: <integrationWorktree>). Recheck that this ticket is still ready-for-agent and all blockers are resolved before claiming; otherwise explain in one line and end.
          ```
        - `grilling`:
          ```text
          $wayfinder <path>
-         You were dispatched for a grilling ticket in <main-worktree> (feature <feature-slug>). Read .scratch/<feature-slug>/map.md (if present), this ticket, and its linked evidence, claim it under tracker.lock, and discuss the decision with the user using $grilling and $domain-modeling (plus $to-spec / $to-tickets as needed). Publish any follow-up tickets and rewire downstream blockers before setting this ticket to resolved last.
+         You were dispatched for a grilling ticket in <main-worktree> (feature <feature-slug>). Read .scratch/<feature-slug>/map.md (if present), this ticket, and its linked evidence, claim it with `pwsh -NoProfile -File <main-worktree>\scripts\_ticket.ps1 -Feature <feature-slug> -Ticket <ticket> -Action claim`, and discuss the decision with the user using $grilling and $domain-modeling (plus $to-spec / $to-tickets as needed). Publish any follow-up tickets and rewire downstream blockers (`_ticket.ps1 -Action rewire`) before resolving this ticket last via `_ticket.ps1 -Action resolve -AllAc`.
          ```
        - `research`:
          ```text
          $research <path>
-         Main worktree: <main-worktree>, feature <feature-slug>. Recheck eligibility and claim this ticket under tracker.lock. Investigate the question using primary sources or reproducible experiments, record cited findings in the ticket's ## Comments, and set Status to resolved. If findings answer or narrow a question in map.md, summarize suggested map/spec updates in your report.
+         Main worktree: <main-worktree>, feature <feature-slug>. Claim this ticket with `pwsh -NoProfile -File <main-worktree>\scripts\_ticket.ps1 -Feature <feature-slug> -Ticket <ticket> -Action claim` (or explain in one line and end if already claimed/blocked). Investigate the question using primary sources or reproducible experiments, record cited findings and resolve via `_ticket.ps1 -Action resolve -AllAc -Stdin`. If an external prerequisite is unmet, set `blocked-external` via `_ticket.ps1 -Action set-status -Status blocked-external` instead of leaving it `ready-for-agent`.
          ```
        - `prototype`:
          ```text
          $prototype <path>
-         Main worktree: <main-worktree>, feature <feature-slug>. Recheck eligibility and claim this ticket under tracker.lock. Build the throwaway prototype requested, record the branch/artifact path and observed results in the ticket's ## Comments (asking the user if their reaction is required), and set Status to resolved once done.
+         Main worktree: <main-worktree>, feature <feature-slug>. Claim this ticket via `scripts/_ticket.ps1 -Action claim`. Build the throwaway prototype requested, record the branch/artifact path and observed results (asking the user if their reaction is required), and resolve via `scripts/_ticket.ps1 -Action resolve -AllAc -Stdin` once done.
          ```
        - `task`:
          ```text
-         Execute prerequisite task ticket <path> in main worktree <main-worktree> (feature <feature-slug>). Recheck eligibility and claim this ticket under tracker.lock. Complete the concrete prerequisite, record the observable outcome and any facts downstream tickets need in ## Comments, and set Status to resolved.
+         Execute prerequisite task ticket <path> in main worktree <main-worktree> (feature <feature-slug>). Claim this ticket via `scripts/_ticket.ps1 -Action claim`. Complete the concrete prerequisite, record the observable outcome and any facts downstream tickets need, and resolve via `scripts/_ticket.ps1 -Action resolve -AllAc -Stdin`.
          ```
    - **Report** concisely in this thread:
      - Launched tickets (ticket title + verbatim thread `link`)
      - Pre-existing occupied / running tickets (`occupied` excludes freshly launched tickets), any `waitingUser` items with their `reason` and verbatim `link`, any `waitingHuman` checkpoints (slot-free, waiting on offline human action), and any `needsAttention` items (`claimed` tickets whose thread is `completed`/`idle` without a pending request)
      - Any `frontier` tickets (ready and unblocked, queued behind `MaxSessions` — always list them explicitly so nothing is hidden)
      - Any `interrupted` tickets (state the thread `link` or "thread not found", note resuming in that thread vs running the abandon commands in the JSON; never auto-relaunch or auto-abandon)
+     - Any `waveComplete` status (open draft PR URL, active/launched PR thread `link`, and `_merge-sync.ps1` command) or `waveBlocked` count if later implementation waves are waiting on merge/sync
      - Any `blockedExternal`, `retiredBlockers`, `blocked` (if nothing launched), `pending`, `warnings`, or `_lint-tickets.ps1` output

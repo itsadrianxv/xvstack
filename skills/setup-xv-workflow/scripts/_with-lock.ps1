@@ -18,6 +18,9 @@ param(
     [Parameter(Mandatory, ParameterSetName = 'Block')]
     [scriptblock]$Action,
 
+    [Parameter(Mandatory, ParameterSetName = 'Stdin')]
+    [switch]$Stdin,
+
     [ValidateSet('verification', 'tracker')]
     [string]$Lock = 'verification',
 
@@ -80,6 +83,18 @@ try {
         'CommandLine' {
             & pwsh -NoProfile -Command "& { $CommandLine }`nexit `$LASTEXITCODE"
             $code = if ($null -eq $LASTEXITCODE) { 0 } else { $LASTEXITCODE }
+        }
+        'Stdin' {
+            $scriptBody = ([Console]::In.ReadToEnd()).TrimStart([char]0xFEFF)
+            $tmpScript = Join-Path ([IO.Path]::GetTempPath()) "with-lock-$([guid]::NewGuid().ToString('N')).ps1"
+            try {
+                [IO.File]::WriteAllText($tmpScript, $scriptBody, [Text.UTF8Encoding]::new($false))
+                & pwsh -NoProfile -File $tmpScript
+                $code = if ($null -eq $LASTEXITCODE) { 0 } else { $LASTEXITCODE }
+            }
+            finally {
+                if ([IO.File]::Exists($tmpScript)) { [IO.File]::Delete($tmpScript) }
+            }
         }
     }
 }

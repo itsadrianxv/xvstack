@@ -25,6 +25,10 @@ if ([string]::IsNullOrWhiteSpace($ThreadsJson)) {
 $featureRoot = Join-Path $MainWorktree (Join-Path '.scratch' $Feature)
 $issuesRoot = Join-Path $featureRoot 'issues'
 $lockPath = Join-Path $MainWorktree '.scratch/.locks/tracker.lock'
+$wavesHelper = Join-Path $MainWorktree 'scripts/_waves.ps1'
+if ([System.IO.File]::Exists($wavesHelper)) {
+    . $wavesHelper
+}
 
 $activeStatuses = @('preparing', 'queued', 'starting', 'running', 'waiting')
 $deadStatuses = @('failed', 'interrupted', 'cancelled')
@@ -110,6 +114,27 @@ $lock = $null
 try {
     $lock = Acquire-TrackerLock
     $threads = @(Read-JsonArray $ThreadsJson)
+    $wavesInfo = if (Get-Command Read-WavesFile -ErrorAction SilentlyContinue) {
+        Read-WavesFile -FeatureRoot $featureRoot
+    }
+    else {
+        [pscustomobject]@{ Exists = $false; Path = ''; Mode = 'sequential'; Waves = @(); ByNumber = @{}; Errors = @() }
+    }
+    $activeWaveRow = $null
+    if ($wavesInfo.Exists) {
+        $activeWaveRow = @($wavesInfo.Waves | Where-Object { $_.status -eq 'open' }) | Select-Object -First 1
+    }
+    $wave1OpenSequential = $wavesInfo.Exists -and $wavesInfo.Mode -eq 'sequential' -and $wavesInfo.ByNumber.ContainsKey(1) -and $wavesInfo.ByNumber[1].status -eq 'open'
+
+    $specBaseBranch = 'main'
+    $specPath = Join-Path $featureRoot 'spec.md'
+    if ([System.IO.File]::Exists($specPath)) {
+        $specRaw = [System.IO.File]::ReadAllText($specPath, [System.Text.Encoding]::UTF8)
+        $specBase = (Get-HeaderValue -Header $specRaw -Name 'Base branch').Trim().Trim('`')
+        if (-not [string]::IsNullOrWhiteSpace($specBase)) {
+            $specBaseBranch = $specBase
+        }
+    }
 
     $tickets = [System.Collections.Generic.List[object]]::new()
     $byNumber = @{}
@@ -136,6 +161,27 @@ try {
         $type = (Get-HeaderValue -Header $header -Name 'Type').Trim().ToLowerInvariant()
         if ([string]::IsNullOrWhiteSpace($type)) { $type = 'implementation' }
         $blockedBy = (Get-HeaderValue -Header $header -Name 'Blocked by').Trim()
+        $waveRaw = (Get-HeaderValue -Header $header -Name 'Wave').Trim()
+        $waveNum = if ($type -eq 'implementation') { 1 } else { $null }
+        $waveError = $null
+        if (-not [string]::IsNullOrWhiteSpace($waveRaw)) {
+            if ($waveRaw -match '^[1-9]\d*$') {
+                $waveNum = [int]$waveRaw
+            }
+            else {
+                $waveNum = $null
+                $waveError = "Malformed Wave '$waveRaw' (expected a positive integer)."
+            }
+        }
+        elseif ($wavesInfo.Exists -and $type -eq 'implementation' -and $status.ToLowerInvariant() -notin $terminalTicketStatuses) {
+            if ($status.ToLowerInvariant() -eq 'claimed' -and $wave1OpenSequential) {
+                $waveNum = 1
+            }
+            else {
+                $waveNum = $null
+                $waveError = 'Missing **Wave:** header while waves.md is present.'
+            }
+        }
 
         $ticket = [ordered]@{
             number      = $number
@@ -145,6 +191,7 @@ try {
             title       = $title
             titleName   = $titleName
             type        = $type
+            wave        = $waveNum
             status      = $status
             statusKey   = $status.ToLowerInvariant()
             blockedBy   = $blockedBy
@@ -153,6 +200,17 @@ try {
             edgeErrors  = @()
             cycle       = $false
             badType     = $type -notin $validTypes
+        }
+        if ($null -ne $waveError) {
+            $ticket.edgeErrors += $waveError
+        }
+        elseif ($wavesInfo.Exists -and $type -eq 'implementation' -and $null -ne $waveNum) {
+            if (-not $wavesInfo.ByNumber.ContainsKey($waveNum)) {
+                $ticket.edgeErrors += "Wave $waveNum is not declared in waves.md."
+            }
+            elseif ($ticket.statusKey -notin $terminalTicketStatuses -and $wavesInfo.ByNumber[$waveNum].status -eq 'merged') {
+                $ticket.edgeErrors += "Open implementation ticket belongs to already-merged Wave $waveNum."
+            }
         }
         if ($null -ne $titleNumber -and $titleNumber -ne $number) {
             $ticket.edgeErrors += 'Filename number and heading number differ.'
@@ -201,6 +259,15 @@ try {
             if (Test-PathToTicket -From $blocker -Target $ticket.number -Seen @{} -ByNumber $byNumber) {
                 $ticket.cycle = $true
                 break
+            }
+        }
+        if ($wavesInfo.Exists -and $ticket.type -eq 'implementation' -and $null -ne $ticket.wave) {
+            foreach ($blocker in @($ticket.blockers)) {
+                if (-not $byNumber.ContainsKey($blocker)) { continue }
+                $bt = $byNumber[$blocker]
+                if ($bt.type -eq 'implementation' -and $null -ne $bt.wave -and $bt.wave -gt $ticket.wave) {
+                    $ticket.edgeErrors += "Wave $($ticket.wave) ticket is blocked by later Wave $($bt.wave) ticket $($bt.file)."
+                }
             }
         }
     }
@@ -295,6 +362,10 @@ try {
     $blockedExternal = [System.Collections.Generic.List[object]]::new()
     $pending = [System.Collections.Generic.List[object]]::new()
     $warnings = [System.Collections.Generic.List[string]]::new()
+    $waveBlocked = [System.Collections.Generic.List[object]]::new()
+    foreach ($wErr in $wavesInfo.Errors) {
+        $warnings.Add("waves.md: $wErr")
+    }
 
     foreach ($ticket in $tickets) {
         if ($ticket.statusKey -in $terminalTicketStatuses) { continue }
@@ -359,6 +430,16 @@ try {
     $launch = [System.Collections.Generic.List[object]]::new()
     $frontier = [System.Collections.Generic.List[object]]::new()
     $freeSlots = [Math]::Max(0, $MaxSessions - $occupied.Count)
+    $activeWaveNum = if ($null -ne $activeWaveRow) { [int]$activeWaveRow.number } else { 1 }
+    $activeMode = $wavesInfo.Mode
+    $activeIntegrationBranch = if (Get-Command Get-WaveIntegrationBranch -ErrorAction SilentlyContinue) {
+        Get-WaveIntegrationBranch -Feature $Feature -Mode $activeMode -Wave $activeWaveNum
+    }
+    else {
+        "feat/$Feature"
+    }
+    $activeIntegrationTree = Join-Path $MainWorktree (Join-Path '.worktrees' $activeIntegrationBranch)
+
     foreach ($ticket in ($tickets | Sort-Object number)) {
         if ($ticket.statusKey -ne 'ready-for-agent' -or $ticket.badType -or $ticket.cycle -or $ticket.missing.Count -gt 0 -or $ticket.edgeErrors.Count -gt 0) {
             continue
@@ -368,14 +449,37 @@ try {
         })
         if ($unresolved.Count -gt 0 -or $occupied.Contains($ticket.file)) { continue }
 
+        # Wave-gate implementation tickets only; non-implementation tickets stay unblocked across wave pauses.
+        if ($wavesInfo.Exists -and $ticket.type -eq 'implementation') {
+            if ($null -eq $activeWaveRow -or $ticket.wave -gt $activeWaveNum) {
+                $waveBlocked.Add([ordered]@{
+                    file       = $ticket.file
+                    title      = $ticket.title
+                    wave       = $ticket.wave
+                    activeWave = if ($null -ne $activeWaveRow) { $activeWaveNum } else { $null }
+                    reason     = 'awaiting-earlier-wave-merge'
+                })
+                continue
+            }
+            if ($wavesInfo.Errors.Count -gt 0) {
+                continue
+            }
+        }
+
         if ($launch.Count -lt $freeSlots) {
-            $launch.Add([ordered]@{
+            $entry = [ordered]@{
                 file        = $ticket.file
                 path        = $ticket.path
                 title       = $ticket.title
                 type        = $ticket.type
                 threadTitle = "$Feature / $($ticket.file)"
-            })
+            }
+            if ($ticket.type -eq 'implementation') {
+                $entry.wave = $ticket.wave
+                $entry.integrationBranch = $activeIntegrationBranch
+                $entry.integrationWorktree = $activeIntegrationTree
+            }
+            $launch.Add($entry)
         }
         else {
             $frontier.Add([ordered]@{
@@ -389,23 +493,124 @@ try {
 
     $hasImplLaunch = @($launch | Where-Object { $_.type -eq 'implementation' }).Count -gt 0
     if ($hasImplLaunch) {
-        $featTree = Join-Path $MainWorktree (Join-Path '.worktrees' (Join-Path 'feat' $Feature))
-        if (-not [System.IO.Directory]::Exists($featTree)) {
-            $warnings.Add("Missing integration worktree '$featTree'; create feat/$Feature from main before running implementation tickets to avoid Stop Point 17.")
+        if (-not [System.IO.Directory]::Exists($activeIntegrationTree)) {
+            $baseHint = if ($activeMode -eq 'sub-pr') { "feat/$Feature" } else { $specBaseBranch }
+            $warnings.Add("Missing integration worktree '$activeIntegrationTree'; create $activeIntegrationBranch from $baseHint before running implementation tickets to avoid Stop Point 17.")
+        }
+    }
+
+    $waveComplete = $null
+    if ($wavesInfo.Exists -and $wavesInfo.Errors.Count -eq 0 -and $null -ne $activeWaveRow) {
+        $activeWaveImplTickets = @($tickets | Where-Object {
+            $_.type -eq 'implementation' -and $_.wave -eq $activeWaveNum
+        })
+        $activeWaveOpenImpl = @($activeWaveImplTickets | Where-Object {
+            $_.statusKey -notin $terminalTicketStatuses
+        }).Count
+        $activeWaveResolvedImpl = @($activeWaveImplTickets | Where-Object {
+            $_.statusKey -eq 'resolved'
+        }).Count
+        $laterOpenWaves = @($wavesInfo.Waves | Where-Object { $_.status -eq 'open' -and $_.number -gt $activeWaveNum }).Count
+        if ($activeWaveOpenImpl -eq 0 -and $activeWaveResolvedImpl -gt 0) {
+            $targetBranch = Get-WaveTargetBranch -Feature $Feature -Mode $activeMode -PrimaryBranch $specBaseBranch
+            $verifySlot = Get-WaveVerifySlot -Feature $Feature -Mode $activeMode -Wave $activeWaveNum
+            $prThreadTitle = "$Feature / wave-$activeWaveNum-pr"
+            $activeWaveThreads = [System.Collections.Generic.List[object]]::new()
+            foreach ($wt in $activeWaveImplTickets) {
+                $expectedTitle = "$Feature / $($wt.file)"
+                $m = @($threads | Where-Object {
+                    $t = [string](Get-Field $_ 'title')
+                    ($t -eq $expectedTitle -or $t.Contains($wt.file)) -and (([string](Get-Field $_ 'status')).ToLowerInvariant() -in $activeStatuses)
+                })
+                foreach ($th in $m) {
+                    $activeWaveThreads.Add([ordered]@{
+                        title  = [string](Get-Field $th 'title')
+                        status = ([string](Get-Field $th 'status')).ToLowerInvariant()
+                        link   = [string](Get-Field $th 'link')
+                    })
+                }
+            }
+            $prMatches = @($threads | Where-Object { ([string](Get-Field $_ 'title')) -eq $prThreadTitle })
+            $prThread = $null
+            if ($prMatches.Count -gt 0) {
+                $pStatus = ([string](Get-Field $prMatches[0] 'status')).ToLowerInvariant()
+                $prThread = [ordered]@{
+                    title    = [string](Get-Field $prMatches[0] 'title')
+                    status   = $pStatus
+                    link     = [string](Get-Field $prMatches[0] 'link')
+                    isActive = ($pStatus -in $activeStatuses)
+                }
+            }
+            $waveComplete = [ordered]@{
+                wave              = $activeWaveNum
+                title             = $activeWaveRow.title
+                mode              = $activeMode
+                branch            = $activeIntegrationBranch
+                targetBranch      = $targetBranch
+                verifySlot        = $verifySlot
+                isFinalWave       = ($laterOpenWaves -eq 0)
+                prThreadTitle     = $prThreadTitle
+                activeWaveThreads = [object[]]$activeWaveThreads.ToArray()
+                prThread          = $prThread
+                syncCommand       = "pwsh -NoProfile -File scripts/_merge-sync.ps1 -Feature $Feature -Wave $activeWaveNum -PullRequest <number>"
+            }
         }
     }
 
     $openCount = @($tickets | Where-Object { $_.statusKey -notin $terminalTicketStatuses }).Count
     $allDone = ($tickets.Count -gt 0) -and ($openCount -eq 0)
 
+    $featurePr = $null
+    if ($allDone -and $null -eq $waveComplete) {
+        $featBranch = "feat/$Feature"
+        $featTree = Join-Path $MainWorktree (Join-Path '.worktrees' $featBranch)
+        if ([System.IO.Directory]::Exists($featTree)) {
+            $prThreadTitle = "$Feature / feature-pr"
+            $activeFeatureThreads = @($threads | Where-Object {
+                (([string](Get-Field $_ 'status')).ToLowerInvariant() -in $activeStatuses)
+            } | ForEach-Object {
+                [ordered]@{
+                    title  = [string](Get-Field $_ 'title')
+                    status = ([string](Get-Field $_ 'status')).ToLowerInvariant()
+                    link   = [string](Get-Field $_ 'link')
+                }
+            })
+            $prMatches = @($threads | Where-Object { ([string](Get-Field $_ 'title')) -eq $prThreadTitle })
+            $prThread = $null
+            if ($prMatches.Count -gt 0) {
+                $pStatus = ([string](Get-Field $prMatches[0] 'status')).ToLowerInvariant()
+                $prThread = [ordered]@{
+                    title    = [string](Get-Field $prMatches[0] 'title')
+                    status   = $pStatus
+                    link     = [string](Get-Field $prMatches[0] 'link')
+                    isActive = ($pStatus -in $activeStatuses)
+                }
+            }
+            $featurePr = [ordered]@{
+                branch        = $featBranch
+                targetBranch  = $specBaseBranch
+                verifySlot    = "features/$Feature"
+                prThreadTitle = $prThreadTitle
+                activeThreads = [object[]]$activeFeatureThreads
+                prThread      = $prThread
+                syncCommand   = "pwsh -NoProfile -File scripts/_merge-sync.ps1 -Feature $Feature -PullRequest <number>"
+            }
+        }
+    }
+
     $output = [ordered]@{
         feature         = $Feature
+        waveMode        = $activeMode
+        activeWave      = if ($wavesInfo.Exists -and $null -ne $activeWaveRow) { $activeWaveNum } else { $null }
+        waveComplete    = $waveComplete
+        featurePr       = $featurePr
         totalTickets    = $tickets.Count
         allDone         = $allDone
         maxSessions     = $MaxSessions
         occupied        = @($occupied | Sort-Object)
         launch          = [object[]]$launch.ToArray()
         frontier        = [object[]]$frontier.ToArray()
+        waveBlocked     = [object[]]$waveBlocked.ToArray()
         waitingUser     = [object[]]$waitingUser.ToArray()
         waitingHuman    = [object[]]$waitingHuman.ToArray()
         needsAttention  = [object[]]$needsAttention.ToArray()

@@ -6,19 +6,23 @@
 
 Use Windows Git with absolute paths for every Git command and source edit. Never edit code in `<repo>` directly (except local tracker files under `.scratch/`).
 
-- Integration branch: `feat/<feature>` at `<repo>\.worktrees\feat\<feature>`
+- Integration branch (`<integration-branch>`):
+  - Single-PR or `sequential` wave mode: `feat/<feature>` at `<repo>\.worktrees\feat\<feature>` (cut from `main` or stacked `**Base branch:**`)
+  - `sub-pr` wave mode: long-lived `feat/<feature>` at `<repo>\.worktrees\feat\<feature>` (cut from `main`), plus active wave branch `feat/<feature>-w<N>` at `<repo>\.worktrees\feat\<feature>-w<N>` (cut from `feat/<feature>`)
 - Ticket branch: `<feature>/<ticket>` at `<repo>\.worktrees\<feature>\<ticket>`
 
-Create the feature worktree once from the repository's primary branch (`main` unless `AGENTS.md` says otherwise):
+Create the feature worktree from the repository's primary branch (`main` unless `AGENTS.md` or `spec.md` `**Base branch:**` says otherwise), and in `sub-pr` mode create the active wave worktree from `feat/<feature>`:
 
 ```powershell
 git -C <repo> worktree add -b feat/<feature> .worktrees/feat/<feature> main
+# In sub-pr mode only:
+git -C <repo> worktree add -b feat/<feature>-w<N> .worktrees/feat/<feature>-w<N> feat/<feature>
 ```
 
-Create a ticket worktree from `feat/<feature>`:
+Create a ticket worktree from `<integration-branch>`:
 
 ```powershell
-git -C <repo> worktree add -b <feature>/<ticket> .worktrees/<feature>/<ticket> feat/<feature>
+git -C <repo> worktree add -b <feature>/<ticket> .worktrees/<feature>/<ticket> <integration-branch>
 ```
 
 A resumed ticket keeps its existing worktree after verifying it sits on `<feature>/<ticket>`.
@@ -29,8 +33,8 @@ Two distinct locks exist in `scripts/_with-lock.ps1`:
 
 - **Verification lock (`-Lock verification`, default)**: machine-wide exclusive file lock (`%LOCALAPPDATA%\xvstack\verify.lock`). Serializes every heavy WSL build, full test suite, clean verification, and ticket merge across **all repositories** on this machine to protect RAM. Waits up to `-WaitMinutes 30`, exits `124` on timeout (stop point 18).
 - **Tracker lock (`-Lock tracker`)**: per-repository exclusive file lock (`<repo>\.scratch\.locks\tracker.lock`). Protects short read-check-write operations on ticket files and watch-list rows. Always release `tracker.lock` before waiting on `verification`.
-  - Prefer `scripts/_ticket.ps1` (`claim`, `comment`, `tick-ac`, `ready`, `stop`, `wait-human`, `resolve`, `abandon`) over inline `-CommandLine` scripts.
-  - For any custom multi-line tracker update, write a temporary `.ps1` file and invoke `scripts/_with-lock.ps1 -Lock tracker -File <temp.ps1>` — never pipe here-strings or nest quotes inside `-CommandLine`.
+  - Prefer `scripts/_ticket.ps1` (`claim`, `comment`, `tick-ac`, `ready`, `stop`, `wait-human`, `resolve`, `set-status`, `abandon`, `publish`, `rewire`; supports `-Message`, `-MessageFile`, or `-Stdin` piping) over inline `-CommandLine` scripts.
+  - For any custom multi-line tracker update, pipe a script into `scripts/_with-lock.ps1 -Lock tracker -Stdin` (or `-File <temp.ps1>`) — never nest quotes inside `-CommandLine`.
 
 Targeted single-test runs inside a ticket's isolated WSL mirror do not need the verification lock unless `AGENTS.md` says otherwise.
 
@@ -39,23 +43,26 @@ Targeted single-test runs inside a ticket's isolated WSL mirror do not need the 
 All verification commands run from `<repo>` in PowerShell 7 (`pwsh`). Set `$env:WSL_UTF8 = '1'` when invoking `wsl.exe` directly.
 
 ```powershell
-# Incremental full verification for a ticket worktree (under global verification lock)
+# Targeted command / single test (per-slot flock only — no global verification lock)
+pwsh -NoProfile -File <repo>\scripts\_wsl-run.ps1 -Slot tickets/<feature>/<ticket> -Command '<targeted-test-command>'
+
+# Multi-line or quoted bash snippet (pipe via -Stdin to avoid PowerShell 5.1 quote stripping)
+@'
+<multi-line bash snippet>
+'@ | pwsh -NoProfile -File <repo>\scripts\_wsl-run.ps1 -Slot tickets/<feature>/<ticket> -Stdin
+
+# Incremental full verification for a ticket worktree (under global verification lock; includes UTF-8/LF hygiene)
 pwsh -NoProfile -File <repo>\scripts\_with-lock.ps1 -CommandLine "wsl.exe -d <distro> --cd '<repo>' --exec bash scripts/_verify-worktree.sh tickets/<feature>/<ticket> incremental"
 
-# Clean (cold) verification for the integration branch
-pwsh -NoProfile -File <repo>\scripts\_with-lock.ps1 -CommandLine "wsl.exe -d <distro> --cd '<repo>' --exec bash scripts/_verify-worktree.sh features/<feature> clean"
+# Clean (cold) verification for the integration/wave branch (includes UTF-8/LF hygiene)
+pwsh -NoProfile -File <repo>\scripts\_with-lock.ps1 -CommandLine "wsl.exe -d <distro> --cd '<repo>' --exec bash scripts/_verify-worktree.sh features/<feature>[-w<N>] clean"
 ```
 
-Replace `<distro>` with the WSL distro recorded in `AGENTS.md` (default `Ubuntu`). Slots are `main`, `features/<feature>`, or `tickets/<feature>/<ticket>`.
+Replace `<distro>` with the WSL distro recorded in `AGENTS.md` (default `Ubuntu`). Slots are `main`, `features/<feature>`, `features/<feature>-w<N>`, `tickets/<feature>/<ticket>`, or `branches/<path>`.
 
-`scripts/_verify-worktree.sh` mirrors the selected Windows worktree into `~/build/<project>/<slot>/src`, sets `XV_BUILD_DIR` to `~/build/<project>/<slot>/build`, and executes the repository's verification entry (default `scripts/verify.sh`, or another entry documented in `AGENTS.md`).
+`scripts/_verify-worktree.sh` mirrors the selected Windows worktree into `~/build/<project>/<slot>/src`, checks UTF-8 (no BOM) + LF hygiene, sets `XV_BUILD_DIR` to `~/build/<project>/<slot>/build`, and executes the repository's verification entry (default `scripts/verify.sh`, forwarding any extra arguments).
 
-For targeted test subsets or lint/type checks during Red/Green (without holding the global verification lock), never hand-roll `rsync` (which corrupts mirror `.source` ownership). Use the slot's `run` mode or the repo's `_wsl-run.ps1` wrapper when installed:
-
-```powershell
-# Generic targeted command inside a ticket's synced WSL mirror
-wsl.exe -d <distro> --cd '<repo>' --exec bash scripts/_verify-worktree.sh tickets/<feature>/<ticket> run -- <command> [args...]
-```
+For targeted test subsets or lint/type checks during Red/Green (without holding the global verification lock), never hand-roll `rsync` (which corrupts mirror `.source` ownership). Prefer `scripts/_wsl-run.ps1` (or `bash scripts/_verify-worktree.sh <slot> run -- <command> [args...]`).
 
 If a mirror slot ever reports exit `24` (`Mirror belongs to another checkout or has no owner`), reset it with `wsl.exe -d <distro> --cd '<repo>' --exec bash scripts/_verify-worktree.sh <slot> cleanup`.
 
@@ -66,7 +73,7 @@ Only when an initial scaffold ticket explicitly carries `**Test exception:** no-
 1. Rebase outside the lock:
 
    ```powershell
-   git -C <repo>\.worktrees\<feature>\<ticket> rebase feat/<feature>
+   git -C <repo>\.worktrees\<feature>\<ticket> rebase <integration-branch>
    # On conflict requiring human input:
    git -C <repo>\.worktrees\<feature>\<ticket> rebase --abort
    ```
@@ -117,18 +124,30 @@ wsl.exe -d <distro> --cd <repo> --exec bash scripts/_verify-worktree.sh tickets/
 
 Then set `**Status:** ready-for-agent` and append `- <date> abandoned.` under `## Comments`.
 
-## Feature closure and post-PR cleanup
+## Wave checkpoint, feature closure, and post-PR cleanup
 
-By default, PR creation waits until the human confirms feature closure:
+When a ticket merge completes the active wave (or a single-PR feature), the finishing session runs clean verification and opens the **draft PR** automatically without waiting for human confirmation:
 
-1. Run clean verification on `features/<feature>` under the verification lock (stop point 22 on failure).
-2. With a remote: read `**Base branch:**` from `.scratch/<feature>/spec.md` (defaulting to the primary branch only when `spec.md` omits it and `feat/<feature>` is not stacked on another feature branch — if stacked, confirm the base branch before creating a PR). Push `feat/<feature>` (stop point 23 if refused) and open (or reuse) one **draft PR** with `gh pr create --draft --base <base-branch>` using the `pr` skill template. Never mark a PR ready or merge without explicit human consent.
-3. After the PR is merged on GitHub, run post-merge sync and cleanup:
+1. Run clean verification under the verification lock (`features/<feature> clean` for single-PR, `sequential` waves, or final `sub-pr` closure; `features/<feature>-w<N> clean` for a `sub-pr` wave). Stop point 22 on failure.
+2. With a remote:
+   - In `sub-pr` mode before Wave 1's sub-PR, ensure `feat/<feature>` is pushed once (`git -C <repo>\.worktrees\feat\<feature> push -u origin feat/<feature>`) so GitHub accepts it as the sub-PR base.
+   - For non-`sub-pr` targets, read `**Base branch:**` from `.scratch/<feature>/spec.md` (defaulting to the primary branch only when `spec.md` omits it and `feat/<feature>` is not stacked on another feature branch — if stacked, confirm the base branch before creating a PR).
+   - Push `<integration-branch>` (`git -C <repo>\.worktrees\<integration-branch> push -u origin <integration-branch>`; stop point 23 if refused).
+   - Check for an existing open PR (`gh pr list --head <integration-branch> --base <target-branch> --state open --json number,url,isDraft`). If none exists, open one **draft PR** (`gh pr create --draft --base <target-branch> --head <integration-branch> ...`, or the PR tool if available) targeting `<base-branch>` (single-PR / `sequential` / final `sub-pr`) or `feat/<feature>` (`sub-pr` wave), using the `waves.md` wave title (when present) and the `pr` skill template for the body. Never mark a PR ready or merge without explicit human consent.
+3. After the PR is squash-merged on GitHub, run post-merge sync and cleanup:
 
    ```powershell
+   # Wave PR (sequential or sub-pr):
+   pwsh -NoProfile -File <repo>\scripts\_merge-sync.ps1 -Feature <feature> -Wave <N> -PullRequest <number>
+
+   # Single-PR feature or final sub-pr PR (feat/<feature> -> main):
    pwsh -NoProfile -File <repo>\scripts\_merge-sync.ps1 -Feature <feature> -PullRequest <number>
    ```
 
-   This verifies the merged PR, fast-forwards `<repo>`'s primary branch, runs clean verification on `main`, and removes the feature worktree, local/remote branch, and WSL mirror.
+   For `-Wave <N>`:
+   - In `sequential` mode: verifies the PR merged into the base branch, fast-forwards it, runs `main clean` on the final wave or if the base moved concurrently (skipped on unchanged intermediate waves unless `-ForceMainVerify` is passed), removes `feat/<feature>` and its WSL mirror, marks Wave `N` `merged` in `waves.md`, and recreates `.worktrees/feat/<feature>` from updated base if open waves remain.
+   - In `sub-pr` mode: verifies the sub-PR merged into `feat/<feature>`, fast-forwards `.worktrees/feat/<feature>`, removes `feat/<feature>-w<N>` and its WSL mirror, marks Wave `N` `merged` in `waves.md`, and creates `.worktrees/feat/<feature>-w<next>` from `feat/<feature>` if open waves remain.
+
+   Without `-Wave`: verifies `feat/<feature>` merged into the base branch, fast-forwards it, runs clean verification on `main`, and removes `feat/<feature>` and its WSL mirror.
 
 Without a remote, the integration branch stays local and merges into the primary branch only with explicit human approval.
