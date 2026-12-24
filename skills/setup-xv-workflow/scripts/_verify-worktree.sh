@@ -17,11 +17,61 @@ slot=${1:?missing worktree slot (main | features/<feature> | tickets/<feature>/<
 mode=${2:-incremental}
 shift $(( $# >= 2 ? 2 : $# ))
 
+resolve_feature_prefix() {
+    local name=$1
+    local waves_file=""
+    if [[ -f "$PWD/.scratch/$name/waves.md" ]]; then
+        waves_file="$PWD/.scratch/$name/waves.md"
+    elif [[ $name =~ ^(.+)-w[1-9][0-9]*$ && -f "$PWD/.scratch/${BASH_REMATCH[1]}/waves.md" ]]; then
+        waves_file="$PWD/.scratch/${BASH_REMATCH[1]}/waves.md"
+    fi
+
+    if [[ -n $waves_file ]]; then
+        local line lower rest prefix_val="" found=0
+        while IFS= read -r line || [[ -n $line ]]; do
+            line=${line%$'\r'}
+            line=${line#$'\xef\xbb\xbf'}
+            line=${line#"${line%%[![:space:]]*}"}
+            lower=${line,,}
+            if [[ $lower =~ ^(\*\*)?branch[[:space:]]+prefix:\*{0,2}[[:space:]]*(.*)$ ]]; then
+                rest=${line#*:}
+                rest=${rest#\*}
+                rest=${rest#\*}
+                rest=${rest#"${rest%%[![:space:]]*}"}
+                rest=${rest%"${rest##*[![:space:]]}"}
+                rest=${rest#\`}
+                rest=${rest%\`}
+                rest=${rest#"${rest%%[![:space:]]*}"}
+                rest=${rest%"${rest##*[![:space:]]}"}
+                prefix_val=$rest
+                found=1
+                break
+            fi
+        done < "$waves_file"
+
+        if (( found )); then
+            if ( export LC_ALL=C; [[ $prefix_val =~ ^[a-z0-9-]+$ ]] ); then
+                printf '%s\n' "$prefix_val"
+                return 0
+            fi
+            echo "Invalid Branch prefix '$prefix_val' in $waves_file (expected ^[a-z0-9-]+$)" >&2
+            return 24
+        fi
+    fi
+
+    printf 'feat\n'
+    return 0
+}
+
 slug='[a-z0-9]+(-[a-z0-9]+)*'
 if [[ $slot == main ]]; then
     source_dir=$PWD
 elif [[ $slot =~ ^features/($slug)$ ]]; then
-    source_dir="$PWD/.worktrees/feat/${BASH_REMATCH[1]}"
+    feature_name=${BASH_REMATCH[1]}
+    if ! feature_prefix=$(resolve_feature_prefix "$feature_name"); then
+        exit 24
+    fi
+    source_dir="$PWD/.worktrees/$feature_prefix/$feature_name"
 elif [[ $slot =~ ^tickets/($slug)/([0-9]+-$slug)$ ]]; then
     source_dir="$PWD/.worktrees/${slot#tickets/}"
 elif [[ $slot =~ ^branches/([a-z0-9][a-z0-9/_-]*)$ && "/$slot/" != */../* ]]; then
@@ -31,14 +81,21 @@ else
     exit 24
 fi
 
+primary_branch=$(git symbolic-ref --short HEAD 2>/dev/null || true)
 if [[ $slot =~ ^(features|tickets)/($slug)(/|$) ]]; then
     slot_feature=${BASH_REMATCH[2]}
     if [[ $slot == features/* && $slot_feature =~ ^(.+)-w[0-9]+$ ]]; then
         slot_feature=${BASH_REMATCH[1]}
     fi
-    primary_branch=$(git symbolic-ref --short HEAD 2>/dev/null || true)
     if [[ $slot_feature == main || $slot_feature == master || $slot_feature == "$primary_branch" || "feat/$slot_feature" == "$primary_branch" ]]; then
         echo "Reserved feature slug '$slot_feature' in slot '$slot' is forbidden (collides with primary branch)." >&2
+        exit 24
+    fi
+elif [[ $slot =~ ^branches/([a-z0-9-]+/)?($slug)(/|$) ]]; then
+    slot_branch=${slot#branches/}
+    slot_feature=${BASH_REMATCH[2]}
+    if [[ $slot_feature == main || $slot_feature == master || $slot_branch == "$primary_branch" || "feat/$slot_feature" == "$primary_branch" ]]; then
+        echo "Reserved branch/slug in slot '$slot' is forbidden (collides with primary branch)." >&2
         exit 24
     fi
 fi

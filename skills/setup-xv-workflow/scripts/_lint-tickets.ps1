@@ -129,7 +129,7 @@ try {
         Read-WavesFile -FeatureRoot $featureRoot
     }
     else {
-        [pscustomobject]@{ Exists = $false; Path = ''; Mode = 'sequential'; Waves = @(); ByNumber = @{}; Errors = @() }
+        [pscustomobject]@{ Exists = $false; Path = ''; Mode = 'sequential'; BranchPrefix = 'feat'; Waves = @(); ByNumber = @{}; Errors = @() }
     }
     foreach ($wErr in $wavesInfo.Errors) {
         Add-Finding $errors 'ERROR' 'waves.md' $wErr

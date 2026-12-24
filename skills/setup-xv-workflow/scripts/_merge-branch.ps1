@@ -1,5 +1,5 @@
-# Rebase an ad-hoc (non-ticket) branch onto feat/<Feature>, verify in WSL under the
-# machine-wide verification lock, and fast-forward feat/<Feature>.
+# Rebase an ad-hoc (non-ticket) branch onto <BranchPrefix>/<Feature> (default feat/<Feature>),
+# verify in WSL under the machine-wide verification lock, and fast-forward <BranchPrefix>/<Feature>.
 # Exit codes: 0 merged, 20 rebase conflict, 21 verification failed, 24 precondition, 25 unexpected, 124 lock timeout.
 [CmdletBinding()]
 param(
@@ -8,7 +8,8 @@ param(
     [string]$Worktree = '',
     [string]$VerifyEntry = 'scripts/verify.sh',
     [ValidateRange(0, 1440)][int]$WaitMinutes = 30,
-    [switch]$SkipVerify
+    [switch]$SkipVerify,
+    [ValidatePattern('^$|^[a-z0-9-]+$')][string]$BranchPrefix = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -16,7 +17,12 @@ $env:WSL_UTF8 = '1'
 $distro = '__DISTRO__'
 
 . "$PSScriptRoot/_worktree.ps1"
+$wavesHelper = Join-Path $PSScriptRoot '_waves.ps1'
+if ([System.IO.File]::Exists($wavesHelper)) {
+    . $wavesHelper
+}
 $locker = Join-Path $PSScriptRoot '_with-lock.ps1'
+$featureRoot = Join-Path $repo ".scratch/$Feature"
 $featureBranch = "feat/$Feature"
 $featureTree = Join-Path $repo ".worktrees/$featureBranch"
 
@@ -48,7 +54,63 @@ function Resolve-BranchWorktree([string]$TargetBranch) {
     Fail 24 "No checked-out worktree found for branch $TargetBranch (pass -Worktree or create one under .worktrees/)"
 }
 
+function Test-ReservedFeatureSlug([string]$RepoDir, [string]$Slug) {
+    $reserved = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    [void]$reserved.Add('main')
+    [void]$reserved.Add('master')
+    $prevEap = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $pbLines = @(& git -C $RepoDir symbolic-ref --short HEAD 2>$null)
+        if ($LASTEXITCODE -eq 0 -and $pbLines.Count -gt 0 -and -not [string]::IsNullOrWhiteSpace([string]$pbLines[0])) {
+            $pb = ([string]$pbLines[0]).Trim()
+            if ($pb -match '^feat/(.+)$') { [void]$reserved.Add($Matches[1]) }
+            else { [void]$reserved.Add($pb) }
+        }
+    }
+    catch { }
+    finally {
+        $ErrorActionPreference = $prevEap
+    }
+    return $reserved.Contains($Slug)
+}
+
 try {
+    if (Test-ReservedFeatureSlug $repo $Feature) {
+        Fail 24 "Reserved feature slug '$Feature' is forbidden (collides with primary branch)."
+    }
+
+    $wavesInfo = if (Get-Command Read-WavesFile -ErrorAction SilentlyContinue) {
+        Read-WavesFile -FeatureRoot $featureRoot
+    }
+    else {
+        [pscustomobject]@{ Exists = $false; Path = ''; Mode = 'sequential'; BranchPrefix = 'feat'; Waves = @(); ByNumber = @{}; Errors = @() }
+    }
+    if ($wavesInfo.Exists -and $wavesInfo.Errors.Count -gt 0) {
+        Fail 24 ("Invalid waves.md: " + ($wavesInfo.Errors -join '; '))
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($BranchPrefix)) {
+        if ($BranchPrefix -cnotmatch '^[a-z0-9-]+$') {
+            Fail 24 "Invalid BranchPrefix '$BranchPrefix' (expected lowercase ^[a-z0-9-]+$)."
+        }
+        $resolvedPrefix = $BranchPrefix
+    }
+    elseif ($wavesInfo.PSObject.Properties['BranchPrefix'] -and -not [string]::IsNullOrWhiteSpace($wavesInfo.BranchPrefix)) {
+        $resolvedPrefix = $wavesInfo.BranchPrefix
+    }
+    else {
+        $resolvedPrefix = 'feat'
+    }
+
+    $featureBranch = if (Get-Command Get-WaveIntegrationBranch -ErrorAction SilentlyContinue) {
+        Get-WaveIntegrationBranch -Feature $Feature -Mode 'sequential' -BranchPrefix $resolvedPrefix
+    }
+    else {
+        "$resolvedPrefix/$Feature"
+    }
+    $featureTree = Join-Path $repo ".worktrees/$featureBranch"
+
     if ($Branch -ceq $featureBranch) {
         Fail 24 "Source branch cannot equal target integration branch $featureBranch"
     }

@@ -6,17 +6,17 @@
 
 Use Windows Git with absolute paths for every Git command and source edit. Never edit code in `<repo>` directly (except local tracker files under `.scratch/`).
 
-- Integration branch (`<integration-branch>`):
-  - Single-PR or `sequential` wave mode: `feat/<feature>` at `<repo>\.worktrees\feat\<feature>` (cut from `main` or stacked `**Base branch:**`)
-  - `sub-pr` wave mode: long-lived `feat/<feature>` at `<repo>\.worktrees\feat\<feature>` (cut from `main`), plus active wave branch `feat/<feature>-w<N>` at `<repo>\.worktrees\feat\<feature>-w<N>` (cut from `feat/<feature>`)
+- Integration branch (`<integration-branch>`), where `<prefix>` comes from optional `**Branch prefix:**` in `.scratch/<feature>/waves.md` (validated `^[a-z0-9-]+$`, defaulting to `feat`):
+  - Single-PR or `sequential` wave mode: `<prefix>/<feature>` at `<repo>\.worktrees\<prefix>\<feature>` (cut from `main` or stacked `**Base branch:**`)
+  - `sub-pr` wave mode: long-lived `<prefix>/<feature>` at `<repo>\.worktrees\<prefix>\<feature>` (cut from `main`), plus active wave branch `<prefix>/<feature>-w<N>` at `<repo>\.worktrees\<prefix>\<feature>-w<N>` (cut from `<prefix>/<feature>`)
 - Ticket branch: `<feature>/<ticket>` at `<repo>\.worktrees\<feature>\<ticket>`
 
-Create the feature worktree from the repository's primary branch (`main` unless `AGENTS.md` or `spec.md` `**Base branch:**` says otherwise), and in `sub-pr` mode create the active wave worktree from `feat/<feature>`:
+Create the feature worktree from the repository's primary branch (`main` unless `AGENTS.md` or `spec.md` `**Base branch:**` says otherwise), and in `sub-pr` mode create the active wave worktree from `<prefix>/<feature>`:
 
 ```powershell
-git -C <repo> worktree add -b feat/<feature> .worktrees/feat/<feature> main
+git -C <repo> worktree add -b <prefix>/<feature> .worktrees/<prefix>/<feature> main
 # In sub-pr mode only:
-git -C <repo> worktree add -b feat/<feature>-w<N> .worktrees/feat/<feature>-w<N> feat/<feature>
+git -C <repo> worktree add -b <prefix>/<feature>-w<N> .worktrees/<prefix>/<feature>-w<N> <prefix>/<feature>
 ```
 
 Create a ticket worktree from `<integration-branch>`:
@@ -55,7 +55,8 @@ pwsh -NoProfile -File <repo>\scripts\_wsl-run.ps1 -Slot tickets/<feature>/<ticke
 pwsh -NoProfile -File <repo>\scripts\_with-lock.ps1 -CommandLine "wsl.exe -d <distro> --cd '<repo>' --exec bash scripts/_verify-worktree.sh tickets/<feature>/<ticket> incremental"
 
 # Clean (cold) verification for the integration/wave branch (includes UTF-8/LF hygiene)
-pwsh -NoProfile -File <repo>\scripts\_with-lock.ps1 -CommandLine "wsl.exe -d <distro> --cd '<repo>' --exec bash scripts/_verify-worktree.sh features/<feature>[-w<N>] clean"
+# Use features/<feature>[-w<N>] for default feat/ prefix, or branches/<prefix>/<feature>[-w<N>] (features/<feature>[-w<N>] also resolves waves.md **Branch prefix:**)
+pwsh -NoProfile -File <repo>\scripts\_with-lock.ps1 -CommandLine "wsl.exe -d <distro> --cd '<repo>' --exec bash scripts/_verify-worktree.sh <verify-slot> clean"
 ```
 
 Replace `<distro>` with the WSL distro recorded in `AGENTS.md` (default `Ubuntu`). Slots are `main`, `features/<feature>`, `features/<feature>-w<N>`, `tickets/<feature>/<ticket>`, or `branches/<path>`.
@@ -86,10 +87,10 @@ Only when an initial scaffold ticket explicitly carries `**Test exception:** no-
 
    Under the verification lock, `_merge-ticket.ps1`:
    - Verifies clean worktrees, `Status: claimed`, all blockers `resolved`, and zero unchecked `- [ ]` Acceptance Criteria (unless `-AllowUncheckedAc` is explicitly passed).
-   - Rebases onto `feat/<feature>` if it advanced.
+   - Rebases onto `<integration-branch>` (resolved via `waves.md` `**Branch prefix:**`, optional `-BranchPrefix`, default `feat`) if it advanced.
    - Runs incremental full verification in WSL on the exact candidate SHA.
-   - Acquires `tracker.lock`, records the verified candidate SHA, fast-forwards `feat/<feature>`, marks the ticket `resolved`, and appends the `done` comment.
-   - Automatically removes the clean ticket worktree, deletes `<feature>/<ticket>` via `git -C .worktrees/feat/<feature> branch -d` (verifying ancestry against `feat/<feature>`, not `main`), and cleans up its WSL mirror (pass `-KeepWorktree` to skip cleanup).
+   - Acquires `tracker.lock`, records the verified candidate SHA, fast-forwards `<integration-branch>`, marks the ticket `resolved`, and appends the `done` comment.
+   - Automatically removes the clean ticket worktree, deletes `<feature>/<ticket>` via `git -C .worktrees/<integration-branch> branch -d` (verifying ancestry against `<integration-branch>`, not `main`), and cleans up its WSL mirror (pass `-KeepWorktree` to skip cleanup).
    - On retry after an interrupted fast-forward, checks ancestry of the recorded candidate SHA, finishes recording `resolved` without re-verifying, and completes cleanup.
 
    | Exit code | Meaning | Next step |
@@ -106,11 +107,11 @@ Only when an initial scaffold ticket explicitly carries `**Test exception:** no-
 
 ```powershell
 git -C <repo> worktree remove <repo>\.worktrees\<feature>\<ticket>
-git -C <repo>\.worktrees\feat\<feature> branch -d <feature>/<ticket>
+git -C <repo>\.worktrees\<integration-branch> branch -d <feature>/<ticket>
 $env:WSL_UTF8 = '1'; wsl.exe -d <distro> --cd <repo> --exec bash scripts/_verify-worktree.sh tickets/<feature>/<ticket> cleanup
 ```
 
-Note: always run `branch -d` from `<repo>\.worktrees\feat\<feature>` (whose `HEAD` is `feat/<feature>`), **not** from `<repo>` (`main`), otherwise Git rejects the branch as unmerged.
+Note: always run `branch -d` from `<repo>\.worktrees\<integration-branch>` (whose `HEAD` is `<integration-branch>`), **not** from `<repo>` (`main`), otherwise Git rejects the branch as unmerged.
 
 ## Abandon a ticket (human-driven)
 

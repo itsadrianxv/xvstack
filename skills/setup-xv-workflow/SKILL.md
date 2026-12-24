@@ -82,12 +82,12 @@ Copy scripts from `scripts/` into `<repo>\scripts\` (ten with a remote, nine wit
 
 - `_with-lock.ps1` (machine-wide verification lock + per-repo tracker lock; supports `-Stdin`)
 - `_worktree.ps1`
-- `_waves.ps1` (shared PR-wave manifest parser and atomic updater)
-- `_verify-worktree.sh` (ensure **LF** line endings! Supports `incremental`, `clean`, `hygiene`, `run`/`sync-exec`, `exec`, `sync-exec-b64`, `exec-b64`, and `cleanup`; preserves `.env*.example`, exempts `.bat`/`.cmd` CRLF, falls back to untracked `$main_dir/$entry` verify scripts, and rejects reserved feature slugs)
+- `_waves.ps1` (shared PR-wave manifest parser and atomic updater; supports optional `**Branch prefix:**`, default `feat`)
+- `_verify-worktree.sh` (ensure **LF** line endings! Supports `incremental`, `clean`, `hygiene`, `run`/`sync-exec`, `exec`, `sync-exec-b64`, `exec-b64`, and `cleanup`; resolves `waves.md` `**Branch prefix:**`, preserves `.env*.example`, exempts `.bat`/`.cmd` CRLF, falls back to untracked `$main_dir/$entry` verify scripts, and rejects reserved feature slugs)
 - `_wsl-run.ps1` (Base64 + `-Stdin` targeted WSL command wrapper avoiding PowerShell quote/CRLF issues)
 - `_ticket.ps1` (atomic locked ticket CLI for `claim`/`comment`/`tick-ac`/`ready`/`stop`/`wait-human`/`resolve`/`set-status`/`abandon`/`publish`/`rewire`; rejects reserved feature slugs)
-- `_merge-ticket.ps1` (resolves wave integration branch, rejects reserved feature slugs, and enforces zero unchecked AC boxes before verification/merge)
-- `_merge-branch.ps1` (locked rebase + WSL verify + ff-only merge for ad-hoc non-ticket branches)
+- `_merge-ticket.ps1` (resolves wave integration branch and optional `**Branch prefix:**` / `-BranchPrefix`, rejects reserved feature slugs, and enforces zero unchecked AC boxes before verification/merge)
+- `_merge-branch.ps1` (locked rebase + WSL verify + ff-only merge for ad-hoc non-ticket branches; supports `**Branch prefix:**` / `-BranchPrefix` and rejects reserved feature slugs)
 - `_merge-sync.ps1` (remote only; supports single-PR features, `sequential` waves, and `sub-pr` waves)
 - `_lint-tickets.ps1` (ticket & `waves.md` lint run by `to-tickets` / `_ticket.ps1 publish` and by the dispatcher on warnings; rejects reserved feature slugs)
 

@@ -14,12 +14,13 @@ function Read-WavesFile {
 
     if (-not [System.IO.File]::Exists($wavesPath)) {
         return [pscustomobject]@{
-            Exists   = $false
-            Path     = $wavesPath
-            Mode     = 'sequential'
-            Waves    = @()
-            ByNumber = $byNumber
-            Errors   = @()
+            Exists       = $false
+            Path         = $wavesPath
+            Mode         = 'sequential'
+            BranchPrefix = 'feat'
+            Waves        = @()
+            ByNumber     = $byNumber
+            Errors       = @()
         }
     }
 
@@ -33,6 +34,18 @@ function Read-WavesFile {
         $mode = $modeMatch.Groups[1].Value.Trim().ToLowerInvariant()
         if ($mode -notin @('sequential', 'sub-pr')) {
             $errors.Add("Invalid Mode '$mode' (expected 'sequential' or 'sub-pr').")
+        }
+    }
+
+    $branchPrefix = 'feat'
+    $prefixMatch = [regex]::Match($raw, '(?im)^\s*(?:\*\*)?Branch\s+prefix:\*{0,2}[ \t]*([^\r\n]*)$')
+    if ($prefixMatch.Success) {
+        $rawPrefix = $prefixMatch.Groups[1].Value.Trim().Trim('`').Trim()
+        if ($rawPrefix -cmatch '^[a-z0-9-]+$') {
+            $branchPrefix = $rawPrefix
+        }
+        else {
+            $errors.Add("Invalid Branch prefix '$rawPrefix' (expected '^[a-z0-9-]+$').")
         }
     }
 
@@ -92,12 +105,23 @@ function Read-WavesFile {
 
     $sorted = @($waves | Sort-Object { $_.number })
     return [pscustomobject]@{
-        Exists   = $true
-        Path     = $wavesPath
-        Mode     = if ([string]::IsNullOrWhiteSpace($mode)) { 'sequential' } else { $mode }
-        Waves    = $sorted
-        ByNumber = $byNumber
-        Errors   = @($errors)
+        Exists       = $true
+        Path         = $wavesPath
+        Mode         = if ([string]::IsNullOrWhiteSpace($mode)) { 'sequential' } else { $mode }
+        BranchPrefix = $branchPrefix
+        Waves        = $sorted
+        ByNumber     = $byNumber
+        Errors       = @($errors)
+    }
+}
+
+function Assert-ValidBranchPrefix {
+    param(
+        [Parameter(Mandatory)][string]$BranchPrefix
+    )
+
+    if ($BranchPrefix -cnotmatch '^[a-z0-9-]+$') {
+        throw "Invalid BranchPrefix '$BranchPrefix' (expected lowercase ^[a-z0-9-]+$)."
     }
 }
 
@@ -105,24 +129,28 @@ function Get-WaveIntegrationBranch {
     param(
         [Parameter(Mandatory)][string]$Feature,
         [Parameter(Mandatory)][string]$Mode,
-        [int]$Wave = 1
+        [int]$Wave = 1,
+        [string]$BranchPrefix = 'feat'
     )
 
+    Assert-ValidBranchPrefix -BranchPrefix $BranchPrefix
     if ($Mode -eq 'sub-pr') {
-        return "feat/$Feature-w$Wave"
+        return "$BranchPrefix/$Feature-w$Wave"
     }
-    return "feat/$Feature"
+    return "$BranchPrefix/$Feature"
 }
 
 function Get-WaveTargetBranch {
     param(
         [Parameter(Mandatory)][string]$Feature,
         [Parameter(Mandatory)][string]$Mode,
-        [string]$PrimaryBranch = 'main'
+        [string]$PrimaryBranch = 'main',
+        [string]$BranchPrefix = 'feat'
     )
 
+    Assert-ValidBranchPrefix -BranchPrefix $BranchPrefix
     if ($Mode -eq 'sub-pr') {
-        return "feat/$Feature"
+        return "$BranchPrefix/$Feature"
     }
     return $PrimaryBranch
 }
@@ -131,13 +159,16 @@ function Get-WaveVerifySlot {
     param(
         [Parameter(Mandatory)][string]$Feature,
         [Parameter(Mandatory)][string]$Mode,
-        [int]$Wave = 1
+        [int]$Wave = 1,
+        [string]$BranchPrefix = 'feat'
     )
 
-    if ($Mode -eq 'sub-pr') {
-        return "features/$Feature-w$Wave"
+    Assert-ValidBranchPrefix -BranchPrefix $BranchPrefix
+    $slotSuffix = if ($Mode -eq 'sub-pr') { "$Feature-w$Wave" } else { $Feature }
+    if ($BranchPrefix -ne 'feat') {
+        return "branches/$BranchPrefix/$slotSuffix"
     }
-    return "features/$Feature"
+    return "features/$slotSuffix"
 }
 
 function Update-WaveRowStatus {
@@ -153,6 +184,18 @@ function Update-WaveRowStatus {
     }
     $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
     $raw = [System.IO.File]::ReadAllText($WavesPath, $utf8NoBom)
+    $branchPrefix = 'feat'
+    $prefixMatch = [regex]::Match($raw, '(?im)^\s*(?:\*\*)?Branch\s+prefix:\*{0,2}[ \t]*([^\r\n]*)$')
+    if ($prefixMatch.Success) {
+        $rawPrefix = $prefixMatch.Groups[1].Value.Trim().Trim('`').Trim()
+        if ($rawPrefix -cmatch '^[a-z0-9-]+$') {
+            $branchPrefix = $rawPrefix
+        }
+        else {
+            $errors.Add("Invalid Branch prefix '$rawPrefix' (expected '^[a-z0-9-]+$').")
+        }
+    }
+
     $lines = $raw -split "\r?\n"
     $inTable = $false
     $updated = $false

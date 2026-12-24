@@ -1,4 +1,4 @@
-﻿# Rebase, verify in WSL under the global verification lock, fast-forward feat/<Feature>,
+﻿# Rebase, verify in WSL under the global verification lock, fast-forward <BranchPrefix>/<Feature>,
 # and mark the ticket resolved under tracker.lock.
 # Exit codes: 0 merged, 20 rebase conflict, 21 verification failed, 24 precondition, 25 unexpected, 124 lock timeout.
 [CmdletBinding()]
@@ -8,7 +8,8 @@ param(
     [string]$VerifyEntry = 'scripts/verify.sh',
     [ValidateRange(0, 1440)][int]$WaitMinutes = 30,
     [switch]$AllowUncheckedAc,
-    [switch]$KeepWorktree
+    [switch]$KeepWorktree,
+    [ValidatePattern('^$|^[a-z0-9-]+$')][string]$BranchPrefix = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -104,7 +105,7 @@ function Invoke-TicketCleanup {
     try {
         $branchExists = & git -C $featureTree branch --list $ticketBranch
         if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace(($branchExists -join ''))) {
-            # Run from $featureTree so HEAD is feat/$Feature and safe -d verifies ancestry against the integration branch.
+            # Run from $featureTree so HEAD is $featureBranch and safe -d verifies ancestry against the integration branch.
             & git -C $featureTree branch -d $ticketBranch
             if ($LASTEXITCODE -ne 0) { $warnings.Add("git -C $featureTree branch -d $ticketBranch failed") }
         }
@@ -160,8 +161,23 @@ try {
         Read-WavesFile -FeatureRoot $featureRoot
     }
     else {
-        [pscustomobject]@{ Exists = $false; Path = ''; Mode = 'sequential'; Waves = @(); ByNumber = @{}; Errors = @() }
+        [pscustomobject]@{ Exists = $false; Path = ''; Mode = 'sequential'; BranchPrefix = 'feat'; Waves = @(); ByNumber = @{}; Errors = @() }
     }
+    if (-not [string]::IsNullOrWhiteSpace($BranchPrefix)) {
+        if ($BranchPrefix -cnotmatch '^[a-z0-9-]+$') {
+            Fail 24 "Invalid BranchPrefix '$BranchPrefix' (expected lowercase ^[a-z0-9-]+$)."
+        }
+        $resolvedPrefix = $BranchPrefix
+    }
+    elseif ($wavesInfo.PSObject.Properties['BranchPrefix'] -and -not [string]::IsNullOrWhiteSpace($wavesInfo.BranchPrefix)) {
+        $resolvedPrefix = $wavesInfo.BranchPrefix
+    }
+    else {
+        $resolvedPrefix = 'feat'
+    }
+    $featureBranch = "$resolvedPrefix/$Feature"
+    $featureTree = Join-Path $repo ".worktrees/$featureBranch"
+
     if ($wavesInfo.Exists) {
         if ($wavesInfo.Errors.Count -gt 0) {
             Fail 24 ("Invalid waves.md: " + ($wavesInfo.Errors -join '; '))
@@ -192,7 +208,7 @@ try {
                 Fail 24 "Ticket belongs to Wave $ticketWave, but active open wave is Wave $($activeWave.number)"
             }
         }
-        $featureBranch = Get-WaveIntegrationBranch -Feature $Feature -Mode $wavesInfo.Mode -Wave $ticketWave
+        $featureBranch = Get-WaveIntegrationBranch -Feature $Feature -Mode $wavesInfo.Mode -Wave $ticketWave -BranchPrefix $resolvedPrefix
         $featureTree = Join-Path $repo ".worktrees/$featureBranch"
     }
 

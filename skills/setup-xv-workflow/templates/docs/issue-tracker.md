@@ -30,6 +30,7 @@ A single `.scratch/<feature-slug>/` epic may ship across multiple focused PRs in
 # PR Waves: <feature-slug>
 
 **Mode:** sequential | sub-pr
+**Branch prefix:** feat  <!-- optional; validated ^[a-z0-9-]+$, defaults to feat (e.g. perf) -->
 
 | Wave | Title | Status | PR |
 | --- | --- | --- | --- |
@@ -38,37 +39,38 @@ A single `.scratch/<feature-slug>/` epic may ship across multiple focused PRs in
 ```
 
 - `**Mode:**` is either `sequential` (default) or `sub-pr`.
+- `**Branch prefix:**` is optional (validated `^[a-z0-9-]+$`, defaulting to `feat`). When set (e.g. `perf`), wave integration branches use `<prefix>/<feature>` (or `<prefix>/<feature>-w<N>` in `sub-pr` mode) under `.worktrees/<prefix>/...`, and `Get-WaveVerifySlot` returns `branches/<prefix>/<feature>[-w<N>]` (while `_verify-worktree.sh` also resolves `features/<feature>[-w<N>]` from `waves.md`).
 - `Status` is `open` or `merged`; `PR` is `-` until merged (`#<number>` recorded by `_merge-sync.ps1`, or `local` when closed without a remote).
-- `_lint-tickets.ps1` rejects invalid modes, duplicate wave numbers, open `implementation` tickets pointing at missing or already-`merged` waves, and backward cross-wave dependencies (a Wave *k* implementation ticket `Blocked by` a Wave *m* implementation ticket with `m > k`).
+- `_lint-tickets.ps1` rejects invalid modes, invalid branch prefixes, duplicate wave numbers, open `implementation` tickets pointing at missing or already-`merged` waves, and backward cross-wave dependencies (a Wave *k* implementation ticket `Blocked by` a Wave *m* implementation ticket with `m > k`).
 
 ### Mode A (`sequential`, default)
 
 Use when each wave leaves the primary branch strictly valid and safe on its own:
 
-1. Active wave branch is `feat/<feature>` (`.worktrees/feat/<feature>`, cut from the primary branch).
+1. Active wave branch is `<prefix>/<feature>` (`.worktrees/<prefix>/<feature>`, default `feat/<feature>`, cut from the primary branch).
 2. `dispatch-next.ps1` wave-gates `implementation` tickets to the earliest `open` wave (`research`, `grilling`, `prototype`, and `task` tickets stay unblocked across wave pauses).
-3. When all `implementation` tickets in Wave *N* are `resolved`, the finishing `$run-ticket` session (or the dispatcher via a `wave-N-pr` thread if no draft PR exists yet) runs `features/<feature> clean`, pushes `feat/<feature>`, and opens a **draft PR** into the base branch automatically — without waiting for human confirmation — while the dispatcher pauses Wave *N+1*.
+3. When all `implementation` tickets in Wave *N* are `resolved`, the finishing `$run-ticket` session (or the dispatcher via a `wave-N-pr` thread if no draft PR exists yet) runs `<verify-slot> clean` (`features/<feature>` for `feat/`, or `branches/<prefix>/<feature>` for custom prefixes), pushes `<prefix>/<feature>`, and opens a **draft PR** into the base branch automatically — without waiting for human confirmation — while the dispatcher pauses Wave *N+1*.
 4. After human review and squash-merge of the Wave *N* PR, run:
    `pwsh -NoProfile -File scripts/_merge-sync.ps1 -Feature <feature> -Wave <N> -PullRequest <number>`
-5. `_merge-sync.ps1` fast-forwards the primary branch, skips redundant `main clean` on unchanged intermediate waves (override with `-ForceMainVerify`; always runs `main clean` on the final wave or if the base moved concurrently), cleans up `feat/<feature>`, marks Wave *N* `merged` in `waves.md`, and automatically recreates `.worktrees/feat/<feature>` from updated primary if another `open` wave remains.
+5. `_merge-sync.ps1` fast-forwards the primary branch, skips redundant `main clean` on unchanged intermediate waves (override with `-ForceMainVerify`; always runs `main clean` on the final wave or if the base moved concurrently), cleans up `<prefix>/<feature>`, marks Wave *N* `merged` in `waves.md`, and automatically recreates `.worktrees/<prefix>/<feature>` from updated primary if another `open` wave remains.
 
 ### Mode B (`sub-pr`)
 
 Use only when partial merges to the primary branch do not make sense (an indivisible new pipeline or breaking cutover):
 
-1. Keep one long-lived `feat/<feature>` branch (`.worktrees/feat/<feature>`, cut from primary; push once to `origin` before opening Wave 1's sub-PR).
-2. Waves execute sequentially on `feat/<feature>-w<N>` (`.worktrees/feat/<feature>-w<N>`, cut from `feat/<feature>`). `_merge-ticket.ps1` and `$run-ticket` target `feat/<feature>-w<N>` automatically from `waves.md` + `**Wave:**`.
-3. When Wave *N* completes: run `features/<feature>-w<N> clean`, push `feat/<feature>-w<N>`, open and squash-merge a sub-PR `feat/<feature>-w<N>` → `feat/<feature>`, then run:
+1. Keep one long-lived `<prefix>/<feature>` branch (`.worktrees/<prefix>/<feature>`, default `feat/<feature>`, cut from primary; push once to `origin` before opening Wave 1's sub-PR).
+2. Waves execute sequentially on `<prefix>/<feature>-w<N>` (`.worktrees/<prefix>/<feature>-w<N>`, cut from `<prefix>/<feature>`). `_merge-ticket.ps1` and `$run-ticket` target `<prefix>/<feature>-w<N>` automatically from `waves.md` + `**Wave:**`.
+3. When Wave *N* completes: run `<verify-slot> clean`, push `<prefix>/<feature>-w<N>`, open and squash-merge a sub-PR `<prefix>/<feature>-w<N>` → `<prefix>/<feature>`, then run:
    `pwsh -NoProfile -File scripts/_merge-sync.ps1 -Feature <feature> -Wave <N> -PullRequest <number>`
-   This fast-forwards `.worktrees/feat/<feature>`, cleans up `feat/<feature>-w<N>`, marks Wave *N* `merged`, and creates `.worktrees/feat/<feature>-w<N+1>` from `feat/<feature>` if open waves remain.
-4. Once all waves are `merged` into `feat/<feature>`, run `features/<feature> clean`, open and squash-merge the final PR `feat/<feature>` → primary, and finish with `scripts/_merge-sync.ps1 -Feature <feature> -PullRequest <finalNumber>` (without `-Wave`).
+   This fast-forwards `.worktrees/<prefix>/<feature>`, cleans up `<prefix>/<feature>-w<N>`, marks Wave *N* `merged`, and creates `.worktrees/<prefix>/<feature>-w<N+1>` from `<prefix>/<feature>` if open waves remain.
+4. Once all waves are `merged` into `<prefix>/<feature>`, run `<verify-slot> clean`, open and squash-merge the final PR `<prefix>/<feature>` → primary, and finish with `scripts/_merge-sync.ps1 -Feature <feature> -PullRequest <finalNumber>` (without `-Wave`).
 
 ### Local-only closure (`remote: none`)
 
 When the repository has no git remote (no `_merge-sync.ps1`):
 
-1. Complete all tickets in the active wave / feature and run cold verification (`features/<feature>[-w<N>] clean`) under the verification lock.
-2. Do **not** push or run `gh pr` commands. Report verification results and wait for explicit human approval before locally merging `feat/<feature>` into the primary branch, marking the wave `merged` (`PR: local`) in `waves.md` if applicable, and cleaning up the feature worktree, branch, and WSL mirror.
+1. Complete all tickets in the active wave / feature and run cold verification (`<verify-slot> clean`) under the verification lock.
+2. Do **not** push or run `gh pr` commands. Report verification results and wait for explicit human approval before locally merging `<prefix>/<feature>` into the primary branch, marking the wave `merged` (`PR: local`) in `waves.md` if applicable, and cleaning up the feature worktree, branch, and WSL mirror.
 
 ## Locking and atomic writes
 

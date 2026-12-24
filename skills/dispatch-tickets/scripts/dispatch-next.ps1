@@ -118,7 +118,13 @@ try {
         Read-WavesFile -FeatureRoot $featureRoot
     }
     else {
-        [pscustomobject]@{ Exists = $false; Path = ''; Mode = 'sequential'; Waves = @(); ByNumber = @{}; Errors = @() }
+        [pscustomobject]@{ Exists = $false; Path = ''; Mode = 'sequential'; BranchPrefix = 'feat'; Waves = @(); ByNumber = @{}; Errors = @() }
+    }
+    $branchPrefix = if ($wavesInfo.PSObject.Properties['BranchPrefix'] -and -not [string]::IsNullOrWhiteSpace($wavesInfo.BranchPrefix)) {
+        $wavesInfo.BranchPrefix
+    }
+    else {
+        'feat'
     }
     $activeWaveRow = $null
     if ($wavesInfo.Exists) {
@@ -433,10 +439,10 @@ try {
     $activeWaveNum = if ($null -ne $activeWaveRow) { [int]$activeWaveRow.number } else { 1 }
     $activeMode = $wavesInfo.Mode
     $activeIntegrationBranch = if (Get-Command Get-WaveIntegrationBranch -ErrorAction SilentlyContinue) {
-        Get-WaveIntegrationBranch -Feature $Feature -Mode $activeMode -Wave $activeWaveNum
+        Get-WaveIntegrationBranch -Feature $Feature -Mode $activeMode -Wave $activeWaveNum -BranchPrefix $branchPrefix
     }
     else {
-        "feat/$Feature"
+        "$branchPrefix/$Feature"
     }
     $activeIntegrationTree = Join-Path $MainWorktree (Join-Path '.worktrees' $activeIntegrationBranch)
 
@@ -494,7 +500,7 @@ try {
     $hasImplLaunch = @($launch | Where-Object { $_.type -eq 'implementation' }).Count -gt 0
     if ($hasImplLaunch) {
         if (-not [System.IO.Directory]::Exists($activeIntegrationTree)) {
-            $baseHint = if ($activeMode -eq 'sub-pr') { "feat/$Feature" } else { $specBaseBranch }
+            $baseHint = if ($activeMode -eq 'sub-pr') { "$branchPrefix/$Feature" } else { $specBaseBranch }
             $warnings.Add("Missing integration worktree '$activeIntegrationTree'; create $activeIntegrationBranch from $baseHint before running implementation tickets (otherwise the first ticket creates it under tracker.lock).")
         }
     }
@@ -512,8 +518,8 @@ try {
         }).Count
         $laterOpenWaves = @($wavesInfo.Waves | Where-Object { $_.status -eq 'open' -and $_.number -gt $activeWaveNum }).Count
         if ($activeWaveOpenImpl -eq 0 -and $activeWaveResolvedImpl -gt 0) {
-            $targetBranch = Get-WaveTargetBranch -Feature $Feature -Mode $activeMode -PrimaryBranch $specBaseBranch
-            $verifySlot = Get-WaveVerifySlot -Feature $Feature -Mode $activeMode -Wave $activeWaveNum
+            $targetBranch = Get-WaveTargetBranch -Feature $Feature -Mode $activeMode -PrimaryBranch $specBaseBranch -BranchPrefix $branchPrefix
+            $verifySlot = Get-WaveVerifySlot -Feature $Feature -Mode $activeMode -Wave $activeWaveNum -BranchPrefix $branchPrefix
             $prThreadTitle = "$Feature / wave-$activeWaveNum-pr"
             $activeWaveThreads = [System.Collections.Generic.List[object]]::new()
             foreach ($wt in $activeWaveImplTickets) {
@@ -562,7 +568,7 @@ try {
 
     $featurePr = $null
     if ($allDone -and $null -eq $waveComplete) {
-        $featBranch = "feat/$Feature"
+        $featBranch = "$branchPrefix/$Feature"
         $featTree = Join-Path $MainWorktree (Join-Path '.worktrees' $featBranch)
         if ([System.IO.Directory]::Exists($featTree)) {
             $prThreadTitle = "$Feature / feature-pr"
@@ -586,10 +592,19 @@ try {
                     isActive = ($pStatus -in $activeStatuses)
                 }
             }
+            $featVerifySlot = if (Get-Command Get-WaveVerifySlot -ErrorAction SilentlyContinue) {
+                Get-WaveVerifySlot -Feature $Feature -Mode 'sequential' -BranchPrefix $branchPrefix
+            }
+            elseif ($branchPrefix -ne 'feat') {
+                "branches/$branchPrefix/$Feature"
+            }
+            else {
+                "features/$Feature"
+            }
             $featurePr = [ordered]@{
                 branch        = $featBranch
                 targetBranch  = $specBaseBranch
-                verifySlot    = "features/$Feature"
+                verifySlot    = $featVerifySlot
                 prThreadTitle = $prThreadTitle
                 activeThreads = [object[]]$activeFeatureThreads
                 prThread      = $prThread
@@ -600,6 +615,7 @@ try {
 
     $output = [ordered]@{
         feature         = $Feature
+        branchPrefix    = $branchPrefix
         waveMode        = $activeMode
         activeWave      = if ($wavesInfo.Exists -and $null -ne $activeWaveRow) { $activeWaveNum } else { $null }
         waveComplete    = $waveComplete
