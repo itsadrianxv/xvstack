@@ -61,18 +61,35 @@ For a brand-new scaffold where the very first ticket introduces or precedes the 
 
 Remove any edge added merely to keep numbering sequential.
 
-### 4. Confirm with the user
+### 4. Audit granularity in a fresh-context subagent
 
-Present the proposed batch as a numbered list (plus the proposed `waves.md` mode and wave table when multiple PR waves are used) showing for each ticket:
+Before presenting the draft batch to the user, spin up one **fresh-context, read-only subagent** to pressure-test ticket and wave granularity against the actual codebase:
+
+- **Model & dispatch:** Read `AGENTS.md` for the configured **code-review model and reasoning effort** (inherit the caller's default if unset). Launch a read-only, fresh-context subagent (`delegate_task` with `role: "review"` when a different provider/model/reasoning setting is configured, or a native read-only subagent when inheriting) and wait for its verdict.
+- **Subagent brief:** Give it:
+  - Read-only mandate: inspect repository files and report findings without editing files or spawning subagents.
+  - Absolute paths to the main working tree (or integration worktree), `spec.md`, `map.md` (when present), and `docs/agents/testing-policy.md` (when present), plus the full drafted ticket batch, proposed `waves.md` table, and blocking edges.
+  - Core question: *"Think from first principles whether the granularity of this ticket plan is appropriate. Make sure that every agent that claims the tickets won't bloat their context window and can stay focused."*
+  - Grounded checks: inspect the actual target files and callers in the repo to weigh real read fan-out (production + test line counts), state-machine/caller coupling, `run-ticket` TDD + 3-axis review amplification, hidden schema/migration or shared-code traps, and over-fragmentation into non-verifiable slices.
+  - Reply contract: start with `VERDICT: APPROVE` or `VERDICT: REVISE`. Under `VERDICT: REVISE`, list concrete ticket splits, merges, wave adjustments, or prerequisite research/edge fixes backed by exact file paths, separately from genuine granularity trade-offs for the user.
+- **Adjust on the verdict:**
+  - On `VERDICT: APPROVE`, proceed to Step 5.
+  - On `VERDICT: REVISE`, verify each finding against the codebase and adjust ticket splits, merges, wave boundaries, and blocking edges — keeping flat sequential numbering (`01`, `02`, ... and Wave `1`, `2`, ...) — before Step 5. Surface any disputed findings or remaining trade-offs alongside a brief verdict summary in Step 5.
+
+Done when the subagent's verdict has been acted on and every valid granularity adjustment is reflected in the draft presented in Step 5.
+
+### 5. Confirm with the user
+
+Present the proposed batch as a numbered list (plus the proposed `waves.md` mode and wave table when multiple PR waves are used, and a brief summary of Step 4's granularity verdict and adjustments) showing for each ticket:
 
 - **Title**, **Type** (plus `Loop: structure | behavior` and `Wave: <N>` when `waves.md` is used)
 - **Blocked by**: blocking ticket numbers/titles (noting when an edge exists solely for shared code, and which code)
 - **Deliverable**: observable behavior, evidence, or decision produced
 - **Invariants / faults** *(when `spec.md` defines `INV-*`/`F-*`)*: exact `INV-*` and `F-*` IDs cited
 
-Explicitly flag any proposed ticket whose title combines multiple behaviors, cites `> 2` `F-*` rows, or spans `> 1` major state machine/subsystem, **and** any proposed PR wave exceeding `3` implementation tickets, `~1,500` hand-written LOC, `> 1` major subsystem, or `> 2` `F-*` fault families so the user can approve keeping it combined or split it before publishing. Ask the user to verify wave mode, PR boundaries, ticket granularity, and blocking edges (especially shared-code ordering). Iterate until approved.
+Explicitly flag any proposed ticket whose title combines multiple behaviors, cites `> 2` `F-*` rows, or spans `> 1` major state machine/subsystem, any unresolved granularity trade-offs from Step 4, **and** any proposed PR wave exceeding `3` implementation tickets, `~1,500` hand-written LOC, `> 1` major subsystem, or `> 2` `F-*` fault families so the user can approve keeping it combined or split it before publishing. Ask the user to verify wave mode, PR boundaries, ticket granularity, and blocking edges (especially shared-code ordering). Iterate until approved.
 
-### 5. Publish under `tracker.lock`
+### 6. Publish under `tracker.lock`
 
 Stage the approved ticket files (`<NN>-<slug>.md`, plus `waves.md` for multi-wave / `sub-pr` features and `spec.md`/`map.md` if new) in a temporary staging directory (allocating the next unused two-digit numbers without modifying existing tickets' numbers or claims), then publish atomically and lint in one command:
 
@@ -111,6 +128,6 @@ pwsh -NoProfile -File scripts/_ticket.ps1 -Feature <feature-slug> -Action publis
 
 Avoid brittle line numbers or full code snippets inside tickets (exception: a concise prototype excerpt that encodes a settled state machine, schema, or type shape).
 
-### 6. Lint the published tickets
+### 7. Lint the published tickets
 
 After publishing, run `pwsh -NoProfile -File scripts/_lint-tickets.ps1 -Feature <feature-slug>` in the main working tree (if not already run via `_ticket.ps1 -Action publish`). It parses every ticket and `waves.md` (when present) with the same rules as the `dispatch-tickets` dispatcher and finishes in well under a second. Fix every reported **error** (unrecognized `**Blocked by:**` text with no ticket number, blocker numbers matching no ticket, cycles, duplicate numbers, malformed `Type`, heading/filename number mismatches, invalid `waves.md` mode/table, missing/unknown/merged `**Wave:**` references, or backward cross-wave blockers) by editing the offending files under `tracker.lock`, and re-run until it exits `0`. **Warnings** are informational (narrative `Blocked by:` pieces the dispatcher parses only by luck, missing `**Base branch:**` in `spec.md`, or findings on already-resolved tickets): prefer clean `NN` / `NN-slug.md` references in new tickets, but warnings must not block publishing.
