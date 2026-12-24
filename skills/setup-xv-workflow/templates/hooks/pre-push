@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+
+# Install only in local-only (remote: none) repositories.
+if [ "${XV_ALLOW_PUSH:-0}" != "1" ]; then
+    echo "HOOK BLOCKED: local-only mode (remote: none) -- git push is disabled." >&2
+    echo "Set XV_ALLOW_PUSH=1 once remote push is explicitly enabled." >&2
+    exit 1
+fi

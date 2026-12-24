@@ -5,7 +5,7 @@ All specs, maps, and tickets live as local UTF-8 Markdown files under `.scratch/
 ## Layout
 
 - `.scratch/<feature-slug>/map.md`: multi-session planning index created by `$wayfinder` when needed.
-- `.scratch/<feature-slug>/spec.md`: confirmed observable behavior, `**Base branch:**` (PR target branch, e.g. `main` or stacked `feat/<parent>`), optional `**Design repo baseline:**`, acceptance criteria, and optional `## Watch list`.
+- `.scratch/<feature-slug>/spec.md`: confirmed observable behavior, `**Base branch:**` (PR target branch, e.g. `main` or stacked `feat/<parent>`), optional `**Design repo baseline:**`, acceptance criteria, optional `## Watch list`, and trigger-activated `## Invariant Register` / `## Adversarial Fault Matrix` (when `docs/agents/testing-policy.md` exists).
 - `.scratch/<feature-slug>/waves.md`: optional PR-wave manifest (`Mode` + ordered wave table) for multi-PR or `sub-pr` features. When absent, the feature defaults to a single `sequential` wave (`Wave: 1`).
 - `.scratch/<feature-slug>/issues/<NN>-<slug>.md`: one file per ticket, shared numbering across all types starting at `01`.
 
@@ -38,7 +38,7 @@ A single `.scratch/<feature-slug>/` epic may ship across multiple focused PRs in
 ```
 
 - `**Mode:**` is either `sequential` (default) or `sub-pr`.
-- `Status` is `open` or `merged`; `PR` is `-` until `_merge-sync.ps1` records `#<number>`.
+- `Status` is `open` or `merged`; `PR` is `-` until merged (`#<number>` recorded by `_merge-sync.ps1`, or `local` when closed without a remote).
 - `_lint-tickets.ps1` rejects invalid modes, duplicate wave numbers, open `implementation` tickets pointing at missing or already-`merged` waves, and backward cross-wave dependencies (a Wave *k* implementation ticket `Blocked by` a Wave *m* implementation ticket with `m > k`).
 
 ### Mode A (`sequential`, default)
@@ -62,6 +62,13 @@ Use only when partial merges to the primary branch do not make sense (an indivis
    `pwsh -NoProfile -File scripts/_merge-sync.ps1 -Feature <feature> -Wave <N> -PullRequest <number>`
    This fast-forwards `.worktrees/feat/<feature>`, cleans up `feat/<feature>-w<N>`, marks Wave *N* `merged`, and creates `.worktrees/feat/<feature>-w<N+1>` from `feat/<feature>` if open waves remain.
 4. Once all waves are `merged` into `feat/<feature>`, run `features/<feature> clean`, open and squash-merge the final PR `feat/<feature>` → primary, and finish with `scripts/_merge-sync.ps1 -Feature <feature> -PullRequest <finalNumber>` (without `-Wave`).
+
+### Local-only closure (`remote: none`)
+
+When the repository has no git remote (no `_merge-sync.ps1`):
+
+1. Complete all tickets in the active wave / feature and run cold verification (`features/<feature>[-w<N>] clean`) under the verification lock.
+2. Do **not** push or run `gh pr` commands. Report verification results and wait for explicit human approval before locally merging `feat/<feature>` into the primary branch, marking the wave `merged` (`PR: local`) in `waves.md` if applicable, and cleaning up the feature worktree, branch, and WSL mirror.
 
 ## Locking and atomic writes
 

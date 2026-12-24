@@ -1,0 +1,35 @@
+#!/bin/sh
+set -eu
+
+branch=$(git symbolic-ref --short HEAD 2>/dev/null || true)
+case "$branch" in
+    __PRIMARY_BRANCH__|main|master)
+        if [ "${XV_ALLOW_PRIMARY_COMMIT:-0}" != "1" ]; then
+            echo "HOOK BLOCKED: direct commit on '$branch' is forbidden." >&2
+            echo "Work in a feature/ticket worktree, or set XV_ALLOW_PRIMARY_COMMIT=1 after explicit user approval." >&2
+            exit 1
+        fi
+        ;;
+esac
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+[ -z "$staged" ] && exit 0
+
+# Remove any path below that this repository intentionally tracks in git (e.g., tracked docs/adr/ or AGENTS.md).
+printf '%s\n' "$staged" | while IFS= read -r path; do
+    case "$path" in
+        AGENTS.md|HINTS.md|GLOSSARY.md|.env|.agents/*|.scratch/*|.worktrees/*|docs/adr/*|docs/agents/*|scripts/_*|tmp/*)
+            echo "HOOK BLOCKED: refusing to commit local/secret path '$path'." >&2
+            exit 1
+            ;;
+        .env.*)
+            case "$path" in
+                *.example) ;;
+                *)
+                    echo "HOOK BLOCKED: refusing to commit env file '$path'." >&2
+                    exit 1
+                    ;;
+            esac
+            ;;
+    esac
+done

@@ -495,7 +495,7 @@ try {
     if ($hasImplLaunch) {
         if (-not [System.IO.Directory]::Exists($activeIntegrationTree)) {
             $baseHint = if ($activeMode -eq 'sub-pr') { "feat/$Feature" } else { $specBaseBranch }
-            $warnings.Add("Missing integration worktree '$activeIntegrationTree'; create $activeIntegrationBranch from $baseHint before running implementation tickets to avoid Stop Point 17.")
+            $warnings.Add("Missing integration worktree '$activeIntegrationTree'; create $activeIntegrationBranch from $baseHint before running implementation tickets (otherwise the first ticket creates it under tracker.lock).")
         }
     }
 

@@ -31,6 +31,18 @@ else
     exit 24
 fi
 
+if [[ $slot =~ ^(features|tickets)/($slug)(/|$) ]]; then
+    slot_feature=${BASH_REMATCH[2]}
+    if [[ $slot == features/* && $slot_feature =~ ^(.+)-w[0-9]+$ ]]; then
+        slot_feature=${BASH_REMATCH[1]}
+    fi
+    primary_branch=$(git symbolic-ref --short HEAD 2>/dev/null || true)
+    if [[ $slot_feature == main || $slot_feature == master || $slot_feature == "$primary_branch" || "feat/$slot_feature" == "$primary_branch" ]]; then
+        echo "Reserved feature slug '$slot_feature' in slot '$slot' is forbidden (collides with primary branch)." >&2
+        exit 24
+    fi
+fi
+
 root="$HOME/build/__PROJECT__"
 target="$root/$slot"
 [[ $(realpath -m -- "$target") == "$target" ]] || { echo "Unexpected mirror path: $target" >&2; exit 24; }
@@ -50,11 +62,14 @@ from pathlib import Path
 
 root = Path(sys.argv[1])
 skip_dirs = {
-    ".git", ".worktrees", ".scratch", ".agents", "tmp", "build", "target",
-    "node_modules", "data",
+    ".git", ".worktrees", ".scratch", ".agents", "tmp", "build", "dist", "target",
+    "node_modules", "data", ".venv", ".ruff_cache", ".pytest_cache", ".ty_cache",
+    "htmlcov", "__pycache__",
 }
 skip_rel_prefixes = ("docs/adr/", "docs/agents/", "docs/TODO/", "scripts/_")
 skip_rel_exact = {"AGENTS.md", "HINTS.md", "GLOSSARY.md", ".env"}
+# Add repo-relative paths here if a legacy file intentionally requires a UTF-8 BOM.
+require_utf8_bom = set()
 
 violations = []
 checked = 0
@@ -66,7 +81,7 @@ for dirpath, dirnames, filenames in os.walk(root):
         and not ((f"{rel_dir}/{d}/" if rel_dir != "." else f"{d}/").startswith(skip_rel_prefixes))
     ]
     for fn in sorted(filenames):
-        if fn.startswith(".env.") or fn in (".source",):
+        if (fn.startswith(".env.") and not fn.endswith(".example")) or fn in (".source",):
             continue
         rel = fn if rel_dir == "." else f"{rel_dir}/{fn}"
         if rel in skip_rel_exact or rel.startswith(skip_rel_prefixes):
@@ -79,9 +94,13 @@ for dirpath, dirnames, filenames in os.walk(root):
             continue
         checked += 1
         errs = []
-        if raw.startswith(b"\xef\xbb\xbf"):
+        if rel in require_utf8_bom:
+            if not raw.startswith(b"\xef\xbb\xbf"):
+                errs.append("missing required UTF-8 BOM")
+        elif raw.startswith(b"\xef\xbb\xbf"):
             errs.append("UTF-8 BOM")
-        if b"\r" in raw:
+        # Honor .gitattributes: *.bat and *.cmd require CRLF.
+        if b"\r" in raw and not fn.lower().endswith((".bat", ".cmd")):
             errs.append("CR/CRLF")
         try:
             raw.decode("utf-8")
@@ -104,12 +123,25 @@ sync_mirror() {
     [[ ! -L "$dst_root/src" && ! -L "$dst_root/build" ]] || exit 24
     mkdir -p "$dst_root/src" "$dst_root/build"
     rsync -a --checksum --delete \
+        --include='/.env*.example' \
         --exclude='/.git' \
         --exclude='/.worktrees/' \
         --exclude='/.scratch/' \
         --exclude='/.agents/' \
         --exclude='/tmp/' \
         --exclude='/build/' \
+        --exclude='/dist/' \
+        --exclude='/data/' \
+        --exclude='/.venv/' \
+        --exclude='/node_modules/' \
+        --exclude='/.ruff_cache/' \
+        --exclude='/.pytest_cache/' \
+        --exclude='/.ty_cache/' \
+        --exclude='/htmlcov/' \
+        --exclude='/.coverage' \
+        --exclude='/.coverage.*' \
+        --exclude='/coverage.xml' \
+        --exclude='__pycache__/' \
         --exclude='/AGENTS.md' \
         --exclude='/HINTS.md' \
         --exclude='/GLOSSARY.md' \
@@ -124,7 +156,7 @@ sync_mirror() {
 
 export_exec_env() {
     local dst_root=$1
-    export PATH="$HOME/.local/bin:$HOME/.bun/bin:$HOME/.cargo/bin:$PATH"
+    export PATH="$HOME/.local/bin:$HOME/.bun/bin:$HOME/.cargo/bin:/snap/bin:$PATH"
     export NO_PROXY="${NO_PROXY:+${NO_PROXY},}127.0.0.1,localhost"
     export no_proxy="${no_proxy:+${no_proxy},}127.0.0.1,localhost"
     export XV_BUILD_DIR="$dst_root/build"
@@ -185,10 +217,16 @@ fi
 # incremental / clean verification modes
 entry=${1:-scripts/verify.sh}
 if [[ $# -gt 0 ]]; then shift; fi
-[[ $entry != /* && "/$entry/" != */../* && -f "$source_dir/$entry" ]] || {
-    echo "Missing verification entry in $source_dir: $entry" >&2
+[[ $entry != /* && "/$entry/" != */../* ]] || {
+    echo "Invalid verification entry path: $entry" >&2
     exit 24
 }
+
+main_dir=$PWD
+if [[ ! -f "$source_dir/$entry" && ! -f "$main_dir/$entry" ]]; then
+    echo "Missing verification entry in $source_dir and $main_dir: $entry" >&2
+    exit 24
+fi
 
 mkdir -p "$target"
 printf '%s\n' "$source_dir" > "$target/.source"
@@ -203,6 +241,10 @@ sync_mirror "$source_dir" "$build_root"
 check_hygiene "$build_root/src"
 
 cd "$build_root/src"
-export XV_BUILD_DIR="$build_root/build"
+export_exec_env "$build_root"
 export XV_VERIFY_MODE="$mode"
-bash "$entry" "$@"
+if [[ -f "$entry" ]]; then
+    bash "$entry" "$@"
+else
+    bash "$main_dir/$entry" "$@"
+fi

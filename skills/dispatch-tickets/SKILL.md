@@ -18,7 +18,7 @@ Install one scheduled **dispatcher** for `<feature-slug>` in the Windows main wo
    - Call `list_scheduled_tasks`. If a task titled `Ticket relay: <feature-slug>` already exists, stop and show it to the user instead of creating a duplicate.
    - If the feature contains any open `implementation` ticket:
      - Check `.scratch/<feature-slug>/waves.md` (if present). Ensure `<main-worktree>\.worktrees\feat\<feature-slug>` exists on `feat/<feature-slug>` (creating it from clean `main` — or the repo's primary branch / stacked `**Base branch:**` from `spec.md` — via `git -C <main-worktree> worktree add -b feat/<feature-slug> .worktrees/feat/<feature-slug> <base>` if missing, or asking the user if the base is dirty or another base is intended).
-     - When `waves.md` has `Mode: sub-pr`, also ensure `<main-worktree>\.worktrees\feat\<feature-slug>-w<N>` exists for the earliest `open` wave `N` (creating it from `feat/<feature-slug>` via `git -C <main-worktree> worktree add -b feat/<feature-slug>-w<N> .worktrees/feat/<feature-slug>-w<N> feat/<feature-slug>` if missing). This avoids Stop Point 17 halting freshly dispatched implementation tickets.
+     - When `waves.md` has `Mode: sub-pr`, also ensure `<main-worktree>\.worktrees\feat\<feature-slug>-w<N>` exists for the earliest `open` wave `N` (creating it from `feat/<feature-slug>` via `git -C <main-worktree> worktree add -b feat/<feature-slug>-w<N> .worktrees/feat/<feature-slug>-w<N> feat/<feature-slug>` if missing). This avoids parallel implementation tickets racing to create it.
 
    Done when preconditions pass, any needed integration worktree exists, and no duplicate dispatcher exists.
 

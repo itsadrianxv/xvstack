@@ -16,6 +16,31 @@ param(
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
+function Test-ReservedFeatureSlug([string]$RepoDir, [string]$Slug) {
+    $reserved = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    [void]$reserved.Add('main')
+    [void]$reserved.Add('master')
+    $prevEap = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $pbLines = @(& git -C $RepoDir symbolic-ref --short HEAD 2>$null)
+        if ($LASTEXITCODE -eq 0 -and $pbLines.Count -gt 0 -and -not [string]::IsNullOrWhiteSpace([string]$pbLines[0])) {
+            $pb = ([string]$pbLines[0]).Trim()
+            if ($pb -match '^feat/(.+)$') { [void]$reserved.Add($Matches[1]) }
+            else { [void]$reserved.Add($pb) }
+        }
+    }
+    catch { }
+    finally {
+        $ErrorActionPreference = $prevEap
+    }
+    return $reserved.Contains($Slug)
+}
+
+if (Test-ReservedFeatureSlug $MainWorktree $Feature) {
+    throw "Reserved feature slug '$Feature' is forbidden (collides with primary branch)."
+}
+
 $featureRoot = Join-Path $MainWorktree (Join-Path '.scratch' $Feature)
 $issuesRoot = Join-Path $featureRoot 'issues'
 $lockPath = Join-Path $MainWorktree '.scratch/.locks/tracker.lock'

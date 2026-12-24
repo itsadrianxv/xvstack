@@ -31,7 +31,7 @@ A resumed ticket keeps its existing worktree after verifying it sits on `<featur
 
 Two distinct locks exist in `scripts/_with-lock.ps1`:
 
-- **Verification lock (`-Lock verification`, default)**: machine-wide exclusive file lock (`%LOCALAPPDATA%\xvstack\verify.lock`). Serializes every heavy WSL build, full test suite, clean verification, and ticket merge across **all repositories** on this machine to protect RAM. Waits up to `-WaitMinutes 30`, exits `124` on timeout (stop point 18).
+- **Verification lock (`-Lock verification`, default)**: machine-wide exclusive file lock (`%LOCALAPPDATA%\xvstack\verify.lock`). Serializes every heavy WSL build, full test suite, clean verification, and ticket merge across **all repositories** on this machine to protect RAM. Waits up to `-WaitMinutes 30`, exits `124` on timeout (retry with `-WaitMinutes 120`–`180` if a live build holds it; **Stop C** only if wedged).
 - **Tracker lock (`-Lock tracker`)**: per-repository exclusive file lock (`<repo>\.scratch\.locks\tracker.lock`). Protects short read-check-write operations on ticket files and watch-list rows. Always release `tracker.lock` before waiting on `verification`.
   - Prefer `scripts/_ticket.ps1` (`claim`, `comment`, `tick-ac`, `ready`, `stop`, `wait-human`, `resolve`, `set-status`, `abandon`, `publish`, `rewire`; supports `-Message`, `-MessageFile`, or `-Stdin` piping) over inline `-CommandLine` scripts.
   - For any custom multi-line tracker update, pipe a script into `scripts/_with-lock.ps1 -Lock tracker -Stdin` (or `-File <temp.ps1>`) — never nest quotes inside `-CommandLine`.
@@ -95,10 +95,10 @@ Only when an initial scaffold ticket explicitly carries `**Test exception:** no-
    | Exit code | Meaning | Next step |
    | --- | --- | --- |
    | `0` | Merged cleanly | Proceed to Clean up |
-   | `124` | Verification or tracker lock timed out | Stop point 18 |
-   | `20` | Rebase conflict (aborted cleanly) | Return to step 1 (stop points 19/20) |
-   | `21` | Verification failed after rebase | If failing test passes alone, note flake and retry once; else stop point 21 |
-   | `24` / `25` | Precondition or unexpected Git/WSL error | Stop point 24 |
+   | `124` | Verification or tracker lock timed out | Retry with `-WaitMinutes 120`–`180` if active; **Stop C** if wedged |
+   | `20` | Rebase conflict (aborted cleanly) | Resolve in step 1 and re-run (**Stop A** only on incompatible contract conflict) |
+   | `21` | Verification failed after rebase | Fix own regression; retry once on isolated flake; delegate/fix pre-existing bug per [stop points](stop-points.md); **Stop C** only if unrecoverable |
+   | `24` / `25` | Precondition or unexpected Git/WSL error | Fix precondition (ACs, hygiene, mirror `cleanup`) or retry WSL once; **Stop C** if unrecoverable |
 
 ## Clean up after merge
 
@@ -128,11 +128,11 @@ Then set `**Status:** ready-for-agent` and append `- <date> abandoned.` under `#
 
 When a ticket merge completes the active wave (or a single-PR feature), the finishing session runs clean verification and opens the **draft PR** automatically without waiting for human confirmation:
 
-1. Run clean verification under the verification lock (`features/<feature> clean` for single-PR, `sequential` waves, or final `sub-pr` closure; `features/<feature>-w<N> clean` for a `sub-pr` wave). Stop point 22 on failure.
+1. Run clean verification under the verification lock (`features/<feature> clean` for single-PR, `sequential` waves, or final `sub-pr` closure; `features/<feature>-w<N> clean` for a `sub-pr` wave). On failure, retry once on isolated flake or apply the pre-existing bug rule in [stop points](stop-points.md); **Stop C** only if unrecoverable.
 2. With a remote:
    - In `sub-pr` mode before Wave 1's sub-PR, ensure `feat/<feature>` is pushed once (`git -C <repo>\.worktrees\feat\<feature> push -u origin feat/<feature>`) so GitHub accepts it as the sub-PR base.
    - For non-`sub-pr` targets, read `**Base branch:**` from `.scratch/<feature>/spec.md` (defaulting to the primary branch only when `spec.md` omits it and `feat/<feature>` is not stacked on another feature branch — if stacked, confirm the base branch before creating a PR).
-   - Push `<integration-branch>` (`git -C <repo>\.worktrees\<integration-branch> push -u origin <integration-branch>`; stop point 23 if refused).
+   - Push `<integration-branch>` (`git -C <repo>\.worktrees\<integration-branch> push -u origin <integration-branch>`; check remote state on non-fast-forward, **Stop C** on auth/permission refusal).
    - Check for an existing open PR (`gh pr list --head <integration-branch> --base <target-branch> --state open --json number,url,isDraft`). If none exists, open one **draft PR** (`gh pr create --draft --base <target-branch> --head <integration-branch> ...`, or the PR tool if available) targeting `<base-branch>` (single-PR / `sequential` / final `sub-pr`) or `feat/<feature>` (`sub-pr` wave), using the `waves.md` wave title (when present) and the `pr` skill template for the body. Never mark a PR ready or merge without explicit human consent.
 3. After the PR is squash-merged on GitHub, run post-merge sync and cleanup:
 

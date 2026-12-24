@@ -38,7 +38,7 @@ This means that the review agent should be responsible for imposing coding stand
 
 You have access to several files in the repo:
 
-- `CLAUDE.md`/`AGENTS.md`: pushed into the context window of every agent session. Keep them lean: navigation pointers, red lines, verification commands, model config, and concise coding standards.
+- `CLAUDE.md`/`AGENTS.md`: pushed into the context window of every agent session. Keep them lean: navigation pointers, non-automated guardrails, local/model config, and judgment-call coding standards (push mechanical checks into linters, tests, or git hooks and delete prose once enforced).
 - `CODING_STANDARDS.md` (if present) or `AGENTS.md`'s coding-standards section: read during `code-review`, not loaded into implementation work unless needed.
 - Docs: use docs under `docs/` or `docs/agents/` as reference files reached by pointers.
 - Skills: use skills for reusable workflows or user-invoked commands. Follow `writing-for-agents`.

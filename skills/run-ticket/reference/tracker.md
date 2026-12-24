@@ -16,7 +16,7 @@ All sessions read and update the same local Markdown files under `.scratch/<feat
 | `**Loop:**` | `structure` or `behavior` (implementation tickets only). |
 | `**Wave:**` | Positive integer PR wave (`1`, `2`, ...) on `implementation` tickets when `waves.md` is present. Omit (defaults to `1`) for single-PR features. |
 | `**Blocked by:**` | Blocking ticket numbers in this feature, or `None`. Every blocker must be `resolved` before claiming. |
-| `**Design sources:**` | Design document paths and sections (or map destination/evidence). Missing is stop point 15 for implementation tickets. |
+| `**Design sources:**` | Design document paths and sections (or map destination/evidence). If absent, proceed from `spec.md` + ticket and note the omission in comments. |
 | `**Status:**` | `ready-for-agent` (open), `claimed` (in progress), `waiting-human` (paused on an offline human-only checkpoint such as SIM/E2E — releases dispatcher worker slot), `blocked-external` (paused on an external prerequisite), `resolved` (completed), or user-retired (`closed` / `wontfix`). |
 
 ## Atomic updates under tracker.lock
@@ -46,7 +46,7 @@ For any custom write to a ticket or `spec.md`'s watch list:
 
 Only needed when modifying existing behavior that could regress unintentionally (typically legacy codebases). Planning assigns watch-list preparation to an explicit prerequisite structure ticket so dependent behavior tickets block on it.
 
-Add this section to `.scratch/<feature-slug>/spec.md` once confirmed by the human (stop point 6):
+Add this section to `.scratch/<feature-slug>/spec.md` once the baseline characterization tests pass:
 
 ```markdown
 ## Watch list
@@ -63,8 +63,8 @@ Full suite at baseline: <command, result, and duration>
 
 1. Find places the feature could alter unintentionally (shared checks, defaults, formulas, step ordering). One row per place.
 2. Write one characterization test per row through a public entry, asserting today's observable behavior and side effects.
-3. Run the characterization tests in the structure ticket's worktree. Every test must pass on unmodified source. Unreachable entry is stop point 8; failing baseline test is stop point 1.
-4. Present the behavior tickets with blockers, watch list, and design sources for confirmation (stop point 6). After confirmation, record `## Watch list` in `spec.md` and commit the watch-list tests via the structure ticket.
+3. Run the characterization tests in the structure ticket's worktree. Every test must pass on unmodified source. If no public entry reaches a target, add the minimal test seam (or **Stop B** if cross-cutting); on baseline failure, follow [stop points](stop-points.md) (**Stop C** if unrecoverable).
+4. Record `## Watch list` in `spec.md` and commit the watch-list tests via the structure ticket.
 
 ### Checking design sources
 
@@ -75,4 +75,4 @@ git -C <design-repo> log <commit>..HEAD -- <design-files>
 git -C <design-repo> diff -- <design-files>
 ```
 
-A change affecting this ticket's behavior is stop point 15. Any other change gets a one-line comment after claim and work continues.
+An upstream change that directly contradicts this ticket's contract is **Stop A**. Adapt to non-contradictory updates, note unrelated changes in a one-line comment after claim, and continue.

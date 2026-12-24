@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # Run Ticket
 
-Execute **one** implementation ticket on its own branch and Windows worktree, verify it in WSL, pass two-axis code review, and fast-forward it into the feature integration branch. Every commit is green, and every judgement call stops for the human.
+Execute **one** implementation ticket on its own branch and Windows worktree, verify it in WSL, pass multi-axis code review, and fast-forward it into the feature integration branch. Every commit is green; self-unblock by default and stop only at [stop points](reference/stop-points.md) **A–C**.
 
 Use the **Behavior loop** to introduce or change one observable behavior. Use the **Structure loop** to move code or build characterization/watch-list protection while preserving behavior.
 
@@ -35,9 +35,9 @@ Read [stop points](reference/stop-points.md) now, and check against its table af
 
    Done when you can state the ticket's scope, loop type, wave & `<integration-branch>`, blockers, design sources, and reusable context from earlier tickets.
 
-2. **Check the integration worktree.** Resolve `<integration-branch>` (`feat/<feature-slug>` by default; `feat/<feature-slug>-w<N>` when `waves.md` has `Mode: sub-pr` and the ticket has `**Wave:** N`) and locate `.worktrees/<integration-branch>` under the main working tree. Verify it exists, sits on `<integration-branch>`, and `git -C <it> status --short` is empty. Otherwise stop (stop point 17).
+2. **Ensure the integration worktree.** Resolve `<integration-branch>` (`feat/<feature-slug>` by default; `feat/<feature-slug>-w<N>` when `waves.md` has `Mode: sub-pr` and the ticket has `**Wave:** N`) and locate `.worktrees/<integration-branch>` under the main working tree. If it is missing, acquire `tracker.lock`, re-check, and create it from `spec.md`'s `**Base branch:**` / primary branch (or `feat/<feature-slug>` for `sub-pr` waves). Verify it sits on `<integration-branch>` and `git -C <it> status --short` is empty; otherwise stop (**Stop C**).
 
-3. **Check design sources.** Read the ticket's `**Design sources:**` line (missing is stop point 15). When `spec.md` records a design-source baseline commit, inspect commits and uncommitted diffs since that commit. If a change alters the behavior this ticket builds, stop (stop point 15). Note unrelated changes in the ticket comments once claimed.
+3. **Check design sources.** Read the ticket's `**Design sources:**` line (if absent, proceed from `spec.md` + ticket and note the omission once claimed). When `spec.md` records a design-source baseline commit, inspect commits and uncommitted diffs since that commit: adapt to non-contradictory updates, note unrelated changes in ticket comments once claimed, and stop (**Stop A**) only if an upstream change directly contradicts this ticket's contract.
 
 4. **Claim under the tracker lock.** Run `pwsh -NoProfile -File <repo>\scripts\_ticket.ps1 -Feature <feature-slug> -Ticket <NN>-<slug> -Action claim -Branch <feature-slug>/<NN>-<slug> -Worktree <repo>\.worktrees\<feature-slug>\<NN>-<slug>` (`reference/tracker.md`):
    - Exit `10` (already `claimed` by another session): leave it untouched, state that in one line, and end.
@@ -49,7 +49,7 @@ Read [stop points](reference/stop-points.md) now, and check against its table af
 
 5. **Prepare the ticket worktree.** Create `.worktrees/<feature-slug>/<NN>-<slug>` on branch `<feature-slug>/<NN>-<slug>` from `<integration-branch>` as [commands](reference/commands.md) describes (resumed tickets keep theirs). All source edits and Git operations target this absolute worktree path; never edit code in the main working tree.
 
-   If this ticket establishes a watch-list baseline, run the existing full suite under the verification lock, build the watch list through public entries, and stop for human confirmation (stop points 1 and 6) before writing `## Watch list` into `spec.md`.
+   If this ticket establishes a watch-list baseline, run the existing full suite under the verification lock, build the watch list through public entries, and record `## Watch list` in `spec.md` directly (apply the self-unblock playbook on any baseline failure; **Stop C** only if unrecoverable).
 
    Then run the loop declared in the ticket's `**Loop:**` field (`structure` or `behavior`). If `Loop` is missing and ambiguous, ask the user.
 
@@ -57,19 +57,17 @@ Read [stop points](reference/stop-points.md) now, and check against its table af
 
 On legacy code, structure tickets carry out the preparation steps of the Legacy Code Change Algorithm: identify change points, find test points, break dependencies, and write characterization tests before dependent behavior tickets run.
 
-1. **Plan.** Name the block that moves or the seam being introduced, the destination file, existing tests reaching it through public entries, and characterization tests to add. Stop for confirmation (stop point 2).
+1. **Plan.** Identify the block that moves or the seam being introduced, the destination file, existing tests reaching it through public entries, and characterization tests to add, then proceed directly.
 
-   Done when the human approves the plan.
-
-2. **Characterize.** Write characterization tests through public entries and run them with no source changed. A test that fails is fixed in the test, never in the source (after two fixes, stop point 3). When no public entry reaches the target, stop (stop point 8).
+2. **Characterize.** Write characterization tests through public entries and run them on unmodified source. Adjust test assertions to record current behavior; if no public entry reaches the target, introduce the minimal test seam (or stop at **Stop B** only if exposing it requires cross-cutting restructuring).
 
    Done when all characterization tests pass on unmodified source.
 
-3. **Move.** Apply the structural change while keeping behavior identical.
+3. **Move.** Apply the structural change while keeping behavior identical. If a characterization test fails, diagnose and fix the move yourself.
 
-   Done when every characterization test still passes (a failure reverts the move and stops at stop point 4).
+   Done when every characterization test still passes.
 
-4. **Carry old tests.** Update existing tests that directly reference moved symbols. Change only references; preserve assertions. If an unrelated old test fails, stop (stop point 5).
+4. **Carry old tests.** Update existing tests that directly reference moved symbols. Change only references; preserve assertions. Diagnose and fix any regression introduced by the move.
 
 5. **Commit.** Run full verification in WSL under the verification lock.
 
@@ -81,23 +79,23 @@ On legacy code, structure tickets carry out the preparation steps of the Legacy 
 
 One commit holds the behavior change. Any post-green refactoring is its own separate commit.
 
-If you discover **unplanned structural work** required before this behavior can be implemented (no public entry reaches the target, tightly coupled dependency blocks testing, or the smallest change forces wide edits), **stop immediately at stop point 25**. Record the obstacle, evidence, loop step, and working-tree state; keep the claim and wait for the human. Do not expand scope silently.
+Small local test seams or mechanical adjacent edits belong on this ticket branch (put local structural prep in its own commit). Stop at **Stop B** only when the ticket requires cross-cutting multi-module restructuring, invalidates sibling/downstream tickets, or needs splitting.
 
-If this ticket belongs to a **testing-only / follow-up property-test wave** and a test uncovers a real bug in existing production code, **stop immediately at stop point 26**. Record the minimal failing seed/repro and affected seam; do not patch production code inside a testing-only PR wave—keep the claim so a separate `fix(...)` PR can land first.
+When a ticket uncovers a reproducible pre-existing bug or persistent flake outside its scope (including in a **testing-only / follow-up property-test wave**), follow the pre-existing bug rule in [stop points](reference/stop-points.md): in PR-backed repos, delegate an isolated worktree `$full-stop` fix PR against the base branch and watch it until merged before resuming; in `remote: none` mode, fix it in a dedicated `fix:` commit on the ticket branch—except in a testing-only wave, where production code stays untouched and you keep `claimed` at **Stop C**.
 
-1. **Red.** Write the failing new-behavior test through a public entry (following the Testing rules below) and run it.
+1. **Red.** Write the failing new-behavior test through a public entry (following the Testing rules below) and run it. If it passes immediately because the behavior already exists and makes the ticket obsolete, stop at **Stop B**; otherwise debug the test until it fails for the missing behavior.
 
-   Done when it fails specifically because this behavior does not exist yet (otherwise after one adjustment, stop point 9).
+   Done when it fails specifically because this behavior does not exist yet.
 
-2. **Green.** Make the smallest source change that passes the test. Do not add speculative behavior or edit unrelated files (stop point 10 if passing requires edits outside this behavior).
+2. **Green.** Make the smallest source change that passes the test. Avoid speculative behavior; keep any required mechanical adjacent edits minimal (stop at **Stop B** only on a major scope blowup).
 
    Done when the new-behavior test passes.
 
-3. **Watch-list tests.** If `spec.md` has a watch list, run every watch-list test.
+3. **Watch-list tests.** If `spec.md` has a watch list, run every watch-list test. When a watch-list test fails because `spec.md` explicitly requires the new behavior, rewrite the test and list it under `Watch-list rewritten`; stop at **Stop A** only if `spec.md` is silent or contradicts the change.
 
-   Done when every watch-list test is green. Any failure is a mandatory stop (stop point 11); after the human's answer, either rewrite the test or adjust the code to preserve today's behavior.
+   Done when every watch-list test is green.
 
-4. **Commit.** Re-read `spec.md` and the ticket to verify no passage affecting this ticket changed (stop point 15). Run full verification in WSL under the verification lock.
+4. **Commit.** Re-read `spec.md` and the ticket to confirm no conflicting contract change landed (**Stop A** only on contradiction). Run full verification in WSL under the verification lock.
 
    Done when green and one commit holds this behavior alone (including any rewritten watch-list tests and required companion docs).
 
@@ -108,7 +106,7 @@ If this ticket belongs to a **testing-only / follow-up property-test wave** and 
    - Each axis receives this ticket's commit log and diff since its base on `<integration-branch>`. Instruct reviewers to run read-only `git -C <repo> diff <base-sha>..<head-sha>` / `log` / `show` from the **main working tree** (all worktrees share `.git/objects`, avoiding transient Windows worktree lock/permission errors).
    - Each axis receives only its own materials (Standards: repo coding standards + Fowler smell baseline; Spec: ticket + `spec.md`; Adversarial when triggered: `docs/agents/testing-policy.md` + ticket + `spec.md` invariants/faults).
    - Fix any hard standard violation or concrete Adversarial bug / missing `INV-*`/`F-*` check in its own commit, with full verification green under the lock.
-   - Stop for any finding about design/spec ambiguity or an unspecified invariant trade-off (stop point 16).
+   - For minor spec wording gaps or review trade-offs with a clear conservative/fail-closed default, adopt that safest default, record it in `spec.md` / ticket comments and the `Done` report, and continue. Stop at **Stop A** only for a material external-contract or invariant contradiction with no clear safe default.
 
    Done when all active review reports are aggregated, concrete findings are fixed and verified, and no spec/invariant ambiguity remains open.
 
@@ -118,22 +116,20 @@ If this ticket belongs to a **testing-only / follow-up property-test wave** and 
 
 ## Merge
 
-1. **Rebase outside the lock.** Rebase the ticket branch onto the tip of `<integration-branch>`:
-   - Documentation (`.md`) conflict: keep both sides unless both sides edited the same entry, row, or paragraph (abort and stop at stop point 19).
-   - Code, test, or config conflict: abort rebase and stop (stop point 20).
+1. **Rebase outside the lock.** Rebase the ticket branch onto the tip of `<integration-branch>`, resolving additive or straightforward code, test, config, and `.md` conflicts yourself. Abort and stop at **Stop A** only when both sides modified the same contract incompatibly.
 
    Done when the ticket branch replays cleanly on `<integration-branch>`.
 
 2. **Merge run.** Run `pwsh -NoProfile -File <repo>\scripts\_merge-ticket.ps1 -Feature <feature-slug> -Ticket <NN>-<slug>` from the Windows main working tree. Under the machine-wide verification lock it resolves `<integration-branch>` from `waves.md`, rebases if needed, runs full verification in WSL on the exact candidate commit, checks the ticket under `tracker.lock`, fast-forwards `<integration-branch>`, marks the ticket `resolved`, and removes the clean ticket worktree, merged local branch, and WSL mirror.
-   - Exit 124 (or 18): lock timeout -> stop point 18.
-   - Rebase conflict -> stop point 20.
-   - Verification red -> stop point 21 (if a test passes when run alone, note the flake in comments and retry once).
-   - Precondition or unexpected failure -> stop point 24.
+   - Exit `124`: check lock holder and retry with extended `-WaitMinutes` -> **Stop C** only if wedged.
+   - Exit `20` (rebase conflict): resolve in step 1 and re-run (`Stop A` only on incompatible contract conflict).
+   - Exit `21` (verification red): fix your own regression, retry once on isolated flake, or apply the pre-existing bug rule in [stop points](reference/stop-points.md) -> **Stop C** only if unrecoverable.
+   - Exit `24`/`25` (precondition or unexpected failure): fix self-inflicted preconditions (ACs, hygiene, stale mirror owner) and retry WSL once -> **Stop C** only if unrecoverable.
 
 3. **Verify cleanup.** Confirm `_merge-ticket.ps1` reported cleanup success; only if it emitted a `CLEANUP WARNING` (or was invoked with `-KeepWorktree`) should you run the manual fallback commands in [commands](reference/commands.md). Keep all three (worktree, branch, WSL mirror) if the session stopped or was interrupted.
 
 4. **Wave / feature completion.** Check `.scratch/<feature-slug>/issues/*.md` (and `waves.md`, if present):
-   - **Active wave complete** (when `waves.md` is present: every `implementation` ticket in the active wave is `resolved`/`closed`/`wontfix` with at least one `resolved`; when `waves.md` is absent: every ticket in the feature is terminal with at least one `implementation` ticket `resolved`): proceed immediately — without waiting for human confirmation — to run clean verification under the verification lock, push `<integration-branch>`, and open (or reuse) the **draft PR** using the `pr` skill template (see [commands](reference/commands.md); honor `**Base branch:**` in `spec.md` for non-`sub-pr` targets). Never mark the draft PR ready for review or merge it without explicit human consent.
+   - **Active wave complete** (when `waves.md` is present: every `implementation` ticket in the active wave is `resolved`/`closed`/`wontfix` with at least one `resolved`; when `waves.md` is absent: every ticket in the feature is terminal with at least one `implementation` ticket `resolved`): proceed immediately — without waiting for human confirmation — to run clean verification under the verification lock. If a remote is configured, push `<integration-branch>` and open (or reuse) the **draft PR** using the `pr` skill template (see [commands](reference/commands.md); honor `**Base branch:**` in `spec.md` for non-`sub-pr` targets); never mark the draft PR ready for review or merge it without explicit human consent. In **local-only mode (`remote: none`)**, stop after clean verification passes and report to the user for explicit approval before merging locally into the primary branch (never push or run `gh pr` commands).
    - **Wave still open**: skip clean verification and PR creation (unless `AGENTS.md` explicitly overrides this rule); proceed to the report below.
 
 ## Testing and test doubles

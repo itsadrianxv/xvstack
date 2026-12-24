@@ -62,39 +62,41 @@ All builds and tests run inside WSL through `scripts/_verify-worktree.sh`, which
 
 ## Section 4: `AGENTS.md` (agent-facing) & `HINTS.md` (human-only)
 
-Keep a strict separation:
+Keep a strict separation, and keep `AGENTS.md` concise (~25–40 lines) following `writing-for-agents` pruning rules:
 
-- **`AGENTS.md`** is for agents only. Fill [templates/AGENTS.md](templates/AGENTS.md) with:
-  - Project identity and pointers to existing authoritative repo files (`CLAUDE.md`, `CONSTITUTION.md`, `CONTRIBUTING.md`, if any — never overwrite those repo files).
-  - Red lines (6 defaults + any project-specific additions the user specifies).
-  - Branch/worktree rules, verification commands, lock rules, and the four model roles from Section 2.
-  - Coding standards section (read by `code-review`) and language rules.
-  - Project-specific workflow overrides (if any, such as opening draft PR after first ticket merge instead of at feature closure, or forbidding agent-run E2E).
-  - `## Agent skills` pointers to `docs/agents/issue-tracker.md` and `docs/agents/domain.md`.
-  - **Do not** point agents to `HINTS.md` from `AGENTS.md`.
+- **`AGENTS.md`** is a lean, always-loaded router for agents only. Fill [templates/AGENTS.md](templates/AGENTS.md) with:
+  - Project identity (1-liner) + Windows worktree / WSL verification rule.
+  - `## Local Config`: primary branch & remote/merge rule, WSL distro & pointer to `scripts/_with-lock.ps1` / `scripts/_wsl-run.ps1` / `.agents/skills/run-ticket/reference/commands.md` (do **not** repeat command tables, branch/worktree layout, or `.git/info/exclude` file lists already owned by skills/git), and one terse `Docs` bullet listing authoritative repo docs (`CLAUDE.md`, `CONSTITUTION.md`, `CONTRIBUTING.md`, if any — never overwrite them) alongside `docs/agents/*`.
+  - `## Model Configuration`: compact bullets for the four roles from Section 2 (collapse to one bullet when all roles share a single model).
+  - `## Guardrails`: only non-automated operational, security, and git hygiene rules (secrets, `git clean -fdx`, no direct primary commits, no rebasing/force-pushing `feat/<feature>`, plus project-specific rails). Push mechanical rules into linters, tests, verify scripts, or `.git/hooks/` and omit prose once enforced.
+  - `## Coding Standards` (read by `code-review`): genuine judgment calls only — omit rules already enforced by linters, formatters, or `_verify-worktree.sh`.
+  - `## Language Rules`: user chat, `.scratch/`, and repo/commit language.
+  - **Do not** duplicate `docs/agents/*` in a separate `## Agent skills` section, and **do not** point agents to `HINTS.md` from `AGENTS.md`.
 - **`HINTS.md`** is for the **human only** (agents never read it). Fill [templates/HINTS.md](templates/HINTS.md) as a concise personal runbook reminding the user how to kick off planning, run `dispatch-tickets`, handle manual checkpoints (SIM/E2E/reviewers), and close a feature in this repo.
 
 If either file already exists, summarize the proposed diff and confirm before overwriting.
 
-## Section 5: Scripts
+## Section 5: Scripts & optional local git hooks
 
 Copy scripts from `scripts/` into `<repo>\scripts\` (ten with a remote, nine without — skip `_merge-sync.ps1` when remote is `none`):
 
 - `_with-lock.ps1` (machine-wide verification lock + per-repo tracker lock; supports `-Stdin`)
 - `_worktree.ps1`
 - `_waves.ps1` (shared PR-wave manifest parser and atomic updater)
-- `_verify-worktree.sh` (ensure **LF** line endings! Supports `incremental`, `clean`, `hygiene`, `run`/`sync-exec`, `exec`, `sync-exec-b64`, `exec-b64`, and `cleanup`)
+- `_verify-worktree.sh` (ensure **LF** line endings! Supports `incremental`, `clean`, `hygiene`, `run`/`sync-exec`, `exec`, `sync-exec-b64`, `exec-b64`, and `cleanup`; preserves `.env*.example`, exempts `.bat`/`.cmd` CRLF, falls back to untracked `$main_dir/$entry` verify scripts, and rejects reserved feature slugs)
 - `_wsl-run.ps1` (Base64 + `-Stdin` targeted WSL command wrapper avoiding PowerShell quote/CRLF issues)
-- `_ticket.ps1` (atomic locked ticket CLI for `claim`/`comment`/`tick-ac`/`ready`/`stop`/`wait-human`/`resolve`/`set-status`/`abandon`/`publish`/`rewire`)
-- `_merge-ticket.ps1` (resolves wave integration branch and enforces zero unchecked AC boxes before verification/merge)
+- `_ticket.ps1` (atomic locked ticket CLI for `claim`/`comment`/`tick-ac`/`ready`/`stop`/`wait-human`/`resolve`/`set-status`/`abandon`/`publish`/`rewire`; rejects reserved feature slugs)
+- `_merge-ticket.ps1` (resolves wave integration branch, rejects reserved feature slugs, and enforces zero unchecked AC boxes before verification/merge)
 - `_merge-branch.ps1` (locked rebase + WSL verify + ff-only merge for ad-hoc non-ticket branches)
 - `_merge-sync.ps1` (remote only; supports single-PR features, `sequential` waves, and `sub-pr` waves)
-- `_lint-tickets.ps1` (ticket & `waves.md` lint run by `to-tickets` / `_ticket.ps1 publish` and by the dispatcher on warnings)
+- `_lint-tickets.ps1` (ticket & `waves.md` lint run by `to-tickets` / `_ticket.ps1 publish` and by the dispatcher on warnings; rejects reserved feature slugs)
 
 Replace every `__TOKEN__` (`__PROJECT__`, `__DISTRO__`, `__WSL_CLONE__`). Verify:
 - No `__` placeholders remain in installed scripts.
 - `_verify-worktree.sh` has LF line endings (no `\r`).
 - Lock dry-run succeeds: `pwsh -NoProfile -File scripts/_with-lock.ps1 -CommandLine "Write-Output ok"` prints `ok` and exits 0.
+
+**Optional local git hooks** (recommended to enforce mechanical guardrails instead of relying on prose): copy [templates/hooks/pre-commit](templates/hooks/pre-commit) into `<repo>\.git\hooks\pre-commit` (replacing `__PRIMARY_BRANCH__`, removing any path the repo intentionally tracks in git, and keeping LF endings). When `remote` is `none`, also copy [templates/hooks/pre-push](templates/hooks/pre-push) into `<repo>\.git\hooks\pre-push` (LF endings). Skip or confirm before overwriting if a hook already exists.
 
 ## Section 6: Ignore rules
 
@@ -104,10 +106,11 @@ Replace every `__TOKEN__` (`__PROJECT__`, `__DISTRO__`, `__WSL_CLONE__`). Verify
 
 ## Section 7: `docs/agents/`
 
-Write two files from `templates/docs/` into `<repo>\docs\agents\`:
+Write files from `templates/docs/` into `<repo>\docs\agents\`:
 
 - `docs/agents/issue-tracker.md` (local `.scratch/<feature>/` tracker protocol — always local regardless of remote).
 - `docs/agents/domain.md` (single-context `GLOSSARY.md` + `docs/adr/` by default; confirm multi-context `GLOSSARY-MAP.md` only if monorepo signals were found).
+- `docs/agents/testing-policy.md` *(optional — install and customize when the repo has stateful lifecycles, persistence/migrations, concurrency, queues/quotas, clocks/cutoffs, or auth/protocol boundaries; activates `INV-*`/`F-*` spec tables and the 3rd Adversarial review axis)*.
 
 ## Section 8: Skills
 
@@ -123,8 +126,8 @@ Only if the user answered **yes** in Section 1: check if the WSL clone exists; i
 
 Report a checklist confirming:
 
-1. Scripts installed (`10` with remote, `9` without), zero `__` tokens, LF endings on `.sh` files, lock dry-run exited 0.
-2. `AGENTS.md` (with all 4 model roles), `HINTS.md` (human-only), `docs/agents/issue-tracker.md`, and `docs/agents/domain.md` written.
+1. Scripts installed (`10` with remote, `9` without), zero `__` tokens, LF endings on `.sh` (and any installed `.git/hooks/*`) files, lock dry-run exited 0.
+2. Concise `AGENTS.md` (with all 4 model roles), `HINTS.md` (human-only), `docs/agents/issue-tracker.md`, `docs/agents/domain.md`, and optional `docs/agents/testing-policy.md` written.
 3. `.git/info/exclude` updated without clobbering tracked repo files.
 4. `.agents/skills/` populated cleanly from `<xvstack>/skills/`.
 5. Optional WSL clone created (or explicitly skipped).
